@@ -1,0 +1,90 @@
+{
+    "name": "timohubois/on-my-behalf-mcp-access",
+    "description": "Manage MCP application access to native WordPress abilities, with optional ACF and Flynt integrations.",
+    "type": "wordpress-plugin",
+    "license": "GPL-3.0-or-later",
+    "require": {
+        "php": ">=8.3",
+        "league/oauth2-server": "9.4.1",
+        "nyholm/psr7": "^1.8",
+        "nyholm/psr7-server": "^1.1"
+    },
+    "require-dev": {
+        "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+        "humbug/php-scoper": "^0.18",
+        "phpcompatibility/phpcompatibility-wp": "^2.1",
+        "squizlabs/php_codesniffer": "^3.13",
+        "wp-coding-standards/wpcs": "^3.0"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "OnMyBehalf\\": "classes/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "sort-packages": true
+    },
+    "scripts": {
+        "php:lint": "vendor/bin/phpcs --no-cache --standard=phpcs.xml .",
+        "lint:js": "node --check assets/admin.js",
+        "test:bootstrap": "@php tests/standalone/bootstrap.php",
+        "lint": [
+            "find on-my-behalf-mcp-access.php scoper.inc.php classes tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+            "@php:lint",
+            "@lint:js"
+        ],
+        "test": "@test:standalone",
+        "test:standalone": [
+            "@test:bootstrap",
+            "@test:admin",
+            "@test:mcp",
+            "@test:oauth"
+        ],
+        "test:admin": [
+            "@php tests/standalone/admin-catalog.php",
+            "@php tests/standalone/admin-access.php",
+            "@php tests/standalone/admin-navigation-help.php",
+            "@php tests/standalone/admin-setup.php",
+            "@php tests/standalone/admin-application-columns.php",
+            "@php tests/standalone/admin-application-filters.php",
+            "@php tests/standalone/admin-application-management.php",
+            "@php tests/standalone/admin-consent-selection.php",
+            "@php tests/standalone/admin-consent-readiness.php",
+            "@php tests/standalone/admin-user-approvals.php"
+        ],
+        "test:mcp": [
+            "@php tests/standalone/mcp-server.php",
+            "@php tests/standalone/ability-selectors.php",
+            "@php tests/standalone/upload-request.php",
+            "@php tests/standalone/preview-link.php",
+            "@php tests/standalone/write-failure-contracts.php",
+            "@php tests/standalone/acf-layout-input.php"
+        ],
+        "test:oauth": [
+            "@putenv ON_MY_BEHALF_OAUTH_TEST_SOCKET",
+            "@php tests/standalone/oauth-connection-ownership.php",
+            "@php tests/standalone/oauth-connection-initialization.php",
+            "@php tests/standalone/oauth-setup.php",
+            "@php tests/standalone/oauth-transport.php",
+            "@php tests/standalone/oauth.php",
+            "@php tests/standalone/oauth-isolation.php",
+            "@php tests/standalone/oauth-mcp-origin.php"
+        ],
+        "build:oauth": [
+            "rm -rf .oauth-build",
+            "mkdir .oauth-build",
+            "cp composer.json composer.lock .oauth-build/",
+            "@composer --working-dir=.oauth-build install --no-dev --no-scripts --no-plugins --prefer-dist --no-interaction",
+            "@php vendor/bin/php-scoper add-prefix --config=scoper.inc.php --output-dir=.oauth-build/vendor-prefixed --force .oauth-build/vendor",
+            "@composer --working-dir=.oauth-build config vendor-dir vendor-prefixed",
+            "@composer --working-dir=.oauth-build config autoloader-suffix OnMyBehalfOAuthRuntime",
+            "@composer --working-dir=.oauth-build dump-autoload --no-dev --classmap-authoritative --no-scripts --no-plugins",
+            "rm -rf vendor-prefixed",
+            "mv .oauth-build/vendor-prefixed vendor-prefixed",
+            "rm -rf .oauth-build"
+        ]
+    }
+}

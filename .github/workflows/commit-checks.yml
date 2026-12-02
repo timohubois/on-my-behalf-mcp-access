@@ -1,0 +1,69 @@
+name: Commit Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commit-checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          extensions: curl, dom, gd, mbstring, mysqli, sodium
+          ini-values: memory_limit=512M
+          tools: composer:v2, wp-cli
+          coverage: none
+      - name: Locate Composer download cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-dist-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-dist-${{ runner.os }}-
+      - name: Install and build locked dependencies
+        run: |
+          composer validate --no-interaction
+          composer install --no-interaction --prefer-dist
+          composer check-platform-reqs
+          composer build:oauth
+      - name: Download WordPress test source
+        # Use the final 7.2 version once released.
+        run: |
+          wp --version
+          wp core download --version=7.2-RC4 --path="$RUNNER_TEMP/wordpress-source"
+      - name: Run standalone checks
+        run: |
+          export WORDPRESS_ROOT="$RUNNER_TEMP/wordpress-source"
+          composer test
+          composer lint
+      - name: Stage and verify the plugin
+        run: |
+          stage="$RUNNER_TEMP/on-my-behalf-mcp-access"
+          mkdir -p "$stage"
+          rsync -a --no-links --exclude-from=.distignore ./ "$stage/"
+          php tests/package.php "$stage"
+      - name: Run native WordPress checks
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mariadb-server
+          sudo systemctl stop mariadb
+          bash tests/support/native-wordpress.sh "$RUNNER_TEMP/wordpress-source" "$RUNNER_TEMP/on-my-behalf-mcp-access"

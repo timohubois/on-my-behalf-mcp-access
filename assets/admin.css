@@ -1,0 +1,82 @@
+/* Native admin controls and list tables own their presentation. */
+/* Match the native Fresh scheme. */
+body.on-my-behalf-access-page.admin-color-fresh { --wp-admin-theme-color: #007cba; }
+.on-my-behalf-admin,
+.on-my-behalf-admin .widefat * { overflow-wrap: anywhere; }
+.on-my-behalf-admin [hidden] { display: none !important; }
+.on-my-behalf-admin summary { cursor: pointer; }
+.on-my-behalf-admin summary:focus-visible { outline: 2px solid var(--wp-admin-theme-color, #2271b1); outline-offset: 3px; }
+.on-my-behalf-admin :is(.on-my-behalf-task-card, .auth-app-card) { max-width: 700px; min-width: 0; }
+.on-my-behalf-admin .on-my-behalf-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75em; }
+.on-my-behalf-admin .on-my-behalf-toolbar code { min-width: 0; max-width: 100%; }
+.on-my-behalf-admin :is(.regular-text, .large-text, textarea) { max-width: 100%; box-sizing: border-box; }
+.on-my-behalf-connection-card :is(input, textarea)[readonly] { background-color: #fff; }
+.on-my-behalf-connection-card textarea { margin-block-start: 0.5em; }
+.on-my-behalf-connection-maintenance { margin-block-start: 1em; max-width: 520px; }
+.on-my-behalf-connection-card #on-my-behalf-server-address { width: 100%; margin-inline: 0; }
+.on-my-behalf-connection-card .on-my-behalf-manual-setup { border-top: 1px solid #dcdcde; margin-top: 1.5em; padding-top: 0.25em; }
+.on-my-behalf-admin :is(.on-my-behalf-application-actions, .on-my-behalf-catalog-actions) .column-title { width: 25%; }
+.on-my-behalf-admin .on-my-behalf-application-actions .column-status { width: 8em; }
+.on-my-behalf-admin .on-my-behalf-catalog-actions .column-applications { width: 14%; }
+.on-my-behalf-admin :is(.on-my-behalf-application-actions, .on-my-behalf-catalog-actions) .column-category { width: 15%; }
+.on-my-behalf-admin .on-my-behalf-back { margin: 0 0 0.25em; }
+/* Match the green used by the core Comments list table for Approve. */
+.on-my-behalf-application-actions [data-on-my-behalf-action-status="allowed"],
+.on-my-behalf-application-actions .row-actions button[data-on-my-behalf-row-operation="allow"] { color: #007017; }
+/* Use the same lightness step as core's scheme-styled destructive actions. Keep the native focus ring. */
+.on-my-behalf-application-actions .row-actions button[data-on-my-behalf-row-operation="allow"]:is(:hover, :focus, :active) { color: #003d0d; }
+.on-my-behalf-application-actions [data-on-my-behalf-action-status="not-allowed"] { color: #b32d2e; }
+.on-my-behalf-admin .on-my-behalf-mobile-status { display: none; }
+.on-my-behalf-admin :is(.on-my-behalf-ability-id, .on-my-behalf-addresses) { margin: 0; }
+.on-my-behalf-addresses li { margin: 0.25em 0; }
+
+/* The single approval form has a choice view and a non-editable review of the same inputs. */
+.on-my-behalf-consent-summary { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 0.5em 1em; }
+.on-my-behalf-consent-summary dt { font-weight: 600; }
+.on-my-behalf-consent-summary dd { margin: 0; }
+.on-my-behalf-consent .form-wrap { border-top: 1px solid #dcdcde; margin-top: 1.25em; padding-top: 0.5em; }
+.on-my-behalf-consent .on-my-behalf-block-label { font-weight: 600; padding-bottom: 4px; }
+.on-my-behalf-action-group { border-top: 1px solid #dcdcde; padding: 8px 0; }
+.on-my-behalf-action-group > h3 { margin: 0.5em 0; }
+.on-my-behalf-actions .on-my-behalf-action { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 10px; padding: 8px 0 8px 12px; }
+.on-my-behalf-actions .on-my-behalf-action > input { margin: 2px 0 0; }
+.on-my-behalf-actions .on-my-behalf-action p,
+.on-my-behalf-review-list li p { margin: 2px 0 4px; }
+.on-my-behalf-actions .on-my-behalf-action + .on-my-behalf-action { border-top: 1px solid #f0f0f1; }
+.on-my-behalf-review-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.on-my-behalf-review-list > li { border-top: 1px solid #dcdcde; padding: 10px 0; }
+.on-my-behalf-approval-name { margin-top: 1em; }
+.on-my-behalf-decision { border-top: 1px solid #dcdcde; margin-top: 1em; }
+.on-my-behalf-decision .button-link { min-height: 36px; }
+[data-on-my-behalf-choose] .on-my-behalf-decision { border-top: 0; margin-top: 0; }
+
+@media (min-width: 783px) {
+  .on-my-behalf-admin :is(.on-my-behalf-application-actions, .on-my-behalf-catalog-actions) .column-type { width: 8em; }
+  .on-my-behalf-admin .on-my-behalf-approvals .column-actions { width: 12em; }
+  .on-my-behalf-admin .on-my-behalf-approvals .column-registered { width: 11em; }
+}
+@media (max-width: 782px) {
+  .on-my-behalf-admin .on-my-behalf-mobile-status { display: block; margin: 0.25em 0; }
+  .on-my-behalf-admin .on-my-behalf-application-actions .column-status,
+  .on-my-behalf-admin .on-my-behalf-application-actions tr:has(.column-status.hidden) .on-my-behalf-mobile-status { display: none !important; }
+  /* Core hides top list-table actions at this breakpoint. Keep our filters, not the native bulk controls. */
+  .on-my-behalf-admin .tablenav.top .on-my-behalf-list-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    float: none;
+    padding: 0;
+  }
+  .on-my-behalf-admin .tablenav.top .on-my-behalf-list-filters select { min-width: 0; max-width: 100%; margin: 0; }
+  .no-js .on-my-behalf-admin .wp-list-table tr:not(.no-items) :is(th, td).column-primary ~ td:not(.check-column):not(.hidden) {
+    display: block;
+    flex: 0 1 100%;
+    box-sizing: border-box;
+  }
+  .no-js .on-my-behalf-admin .wp-list-table .toggle-row { display: none; }
+  /* Core's nth-child(n+3) detail rule assumes a check column, absent from read-only lists. */
+  .on-my-behalf-admin .wp-list-table .is-expanded > .column-primary ~ td:not(.check-column) { flex: 0 1 100%; }
+  .on-my-behalf-consent-summary { grid-template-columns: 1fr; gap: 0.25em; }
+  .on-my-behalf-consent-summary dd + dt { margin-top: 0.5em; }
+}

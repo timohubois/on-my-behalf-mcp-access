@@ -1,0 +1,29 @@
+# Package from a clean checkout after `composer build:oauth`.
+/.git/
+/.github/
+/.distignore
+/.gitignore
+/.oauth-build/
+/.pi/
+/.wordpress-org/
+/docs/
+/tests/
+/vendor/
+/node_modules/
+/wp-config.php
+/.env*
+/README.md
+/phpcs.xml
+
+# Upstream development files and executables, not part of the scoped runtime.
+/vendor-prefixed/bin/
+/vendor-prefixed/*/*/bin/
+/vendor-prefixed/*/*/dist/
+/vendor-prefixed/*/*/docs/
+/vendor-prefixed/*/*/other/
+/vendor-prefixed/*/*/test/
+/vendor-prefixed/*/*/tests/
+/vendor-prefixed/*/*/*.dist
+/vendor-prefixed/*/*/*.md
+/vendor-prefixed/*/*/*.sh
+/vendor-prefixed/*/*/*.xml

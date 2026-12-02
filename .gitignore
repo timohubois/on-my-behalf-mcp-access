@@ -1,0 +1,10 @@
+# Machine-specific client configuration.
+.pi/mcp.json
+.pi/local-devshell/
+
+# Composer-managed original packages and development tools; never deploy.
+/vendor/
+
+# Generated OAuth build workspace and isolated production runtime.
+/.oauth-build/
+/vendor-prefixed/
