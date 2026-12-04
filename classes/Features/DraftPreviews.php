@@ -24,25 +24,24 @@ final class DraftPreviews
 
     public function __construct()
     {
-        if (self::hasPreviewParameters() && !defined('DONOTCACHEPAGE')) {
-            // Cache plugins recognize this exact constant.
-            define('DONOTCACHEPAGE', true);
-        }
         add_action('parse_request', [$this, 'authorize'], 0);
         add_filter('wp_headers', [$this, 'protectHeaders'], PHP_INT_MAX);
         add_filter('posts_results', [$this, 'allowSelectedDraft'], PHP_INT_MAX, 2);
         add_filter('the_posts', [$this, 'restoreNativeStatus'], PHP_INT_MAX, 2);
     }
 
-    private static function hasPreviewParameters(): bool
+    private static function hasQueryParameter(string $name): bool
     {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Presence check only; no values are consumed.
-        return isset($_GET['on_my_behalf_preview_id']) || isset($_GET['on_my_behalf_preview_token']);
+        return isset($_GET[$name]);
     }
 
     public function authorize(WP $wp): void
     {
-        if (!self::hasPreviewParameters()) {
+        if (
+            !self::hasQueryParameter('on_my_behalf_preview_id')
+            && !self::hasQueryParameter('on_my_behalf_preview_token')
+        ) {
             return;
         }
 
@@ -50,6 +49,11 @@ final class DraftPreviews
         header('Cache-Control: ' . self::CACHE_CONTROL);
         header('Referrer-Policy: no-referrer');
         header('X-Robots-Tag: noindex, nofollow, noarchive');
+
+        // Preserve the native preview URL marker so compatible page caches recognize this as a preview.
+        if (!self::hasQueryParameter('preview') || ($wp->query_vars['preview'] ?? null) !== 'true') {
+            $this->deny();
+        }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Strict decimal validation below; do not transform signed input.
         $id = $_GET['on_my_behalf_preview_id'] ?? '';

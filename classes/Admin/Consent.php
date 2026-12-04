@@ -82,6 +82,19 @@ final class Consent
                 self::failure();
             }
             check_admin_referer('on_my_behalf_consent_' . $tx);
+
+            $decision = $input['decision'] ?? null;
+            if (!in_array($decision, ['approve', 'deny'], true)) {
+                wp_die(
+                    esc_html__(
+                        'The consent form was incomplete. Use your browser’s Back button and select fewer abilities.',
+                        'on-my-behalf-mcp-access',
+                    ),
+                    esc_html__('Application connection failed', 'on-my-behalf-mcp-access'),
+                    ['response' => 400, 'back_link' => true],
+                );
+                exit;
+            }
         } elseif ($method === 'GET') {
             $params = wp_unslash($_GET);
             try {
@@ -100,7 +113,8 @@ final class Consent
         [$store, $repository, $server] = self::connectionContext();
         try {
             if ($method === 'POST') {
-                $response = $store->transaction(function () use ($store, $repository, $server, $input, $tx) {
+                $approved = $decision === 'approve';
+                $response = $store->transaction(function () use ($store, $repository, $server, $input, $tx, $approved) {
                     if (!UserAccess::isAvailable(wp_get_current_user())) {
                         throw new InvalidArgumentException('MCP access is unavailable for this account.');
                     }
@@ -113,15 +127,8 @@ final class Consent
                     header('Content-Security-Policy: ' . self::consentPolicy($params['redirect_uri']), false);
                     $auth->setUser(new User(get_current_user_id()));
 
-                    $approved = ($input['decision'] ?? '') === 'approve';
-                    $selected = [];
-                    if ($approved) {
-                        // Cancel needs no current provider catalog or validation of unused approval fields.
-                        $selected = Approvals::selectedAbilities(
-                            $input['abilities'] ?? [],
-                            AbilityAccess::allowedAbilities(get_current_user_id()),
-                        );
-                    }
+                    // Cancel needs no current provider catalog or validation of unused approval fields.
+                    $selected = $approved ? self::submittedAbilities($input) : [];
                     $label = '';
                     if ($approved && array_key_exists('approval_name', $input)) {
                         $rawLabel = $input['approval_name'];
@@ -302,6 +309,20 @@ final class Consent
         return $record;
     }
 
+    private static function submittedAbilities(array $input): array
+    {
+        $selected = $input['abilities'] ?? [];
+        // JavaScript packs the existing checkbox values into one field to avoid PHP's input-count limit.
+        if (array_key_exists('selected_abilities', $input)) {
+            if (array_key_exists('abilities', $input) || !is_string($input['selected_abilities'])) {
+                throw new InvalidArgumentException('Invalid ability selection.');
+            }
+            $selected = json_decode($input['selected_abilities'], false, 2, JSON_THROW_ON_ERROR);
+        }
+
+        return Approvals::selectedAbilities($selected, AbilityAccess::allowedAbilities(get_current_user_id()));
+    }
+
     private static function failure(): never
     {
         // Do not reflect protocol values, codes, state or tokens into an error page.
@@ -314,6 +335,13 @@ final class Consent
             ['response' => 400],
         );
         exit;
+    }
+
+    private static function renderRequestFields(string $tx, string $nonce): void
+    {
+        echo '<input type="hidden" name="_wpnonce" value="' .
+            esc_attr($nonce) .
+            '"><input type="hidden" name="transaction" value="' . esc_attr($tx) . '">';
     }
 
     public static function renderForm(
@@ -376,11 +404,10 @@ final class Consent
             esc_html__('The application can renew access automatically.', 'on-my-behalf-mcp-access') . ' ' .
             esc_html__('After 30 days without renewal, reconnect from the application.', 'on-my-behalf-mcp-access') .
             '</p></details>';
-        echo '<form class="form-wrap" id="on-my-behalf-consent-form" method="post" action="' .
-            esc_url(Server::authorizationUrl()) .
-            '">';
-        wp_nonce_field('on_my_behalf_consent_' . $tx, '_wpnonce', false);
-        echo '<input type="hidden" name="transaction" value="' . esc_attr($tx) . '">';
+        $url = Server::authorizationUrl();
+        $nonce = wp_create_nonce('on_my_behalf_consent_' . $tx);
+        echo '<form class="form-wrap" id="on-my-behalf-consent-form" method="post" action="' . esc_url($url) . '">';
+        self::renderRequestFields($tx, $nonce);
         // The disabled default submitter prevents implicit Enter submission even without JavaScript.
         echo '<button type="submit" disabled hidden></button>';
         echo '<div data-on-my-behalf-choose><h2 tabindex="-1">' .
@@ -398,6 +425,7 @@ final class Consent
                 'on-my-behalf-mcp-access',
             ) .
             '</p>';
+        AbilityPresets::render(AbilityPresets::forChoices($abilities));
         AbilitySelection::render($abilities);
         echo '</div><div hidden data-on-my-behalf-review>';
         echo '<div class="on-my-behalf-review-heading"><h2 tabindex="-1">' .
@@ -445,8 +473,14 @@ final class Consent
         echo '<button type="button" class="button button-primary" hidden data-on-my-behalf-review-button>' .
             esc_html__('Review selected abilities', 'on-my-behalf-mcp-access') .
             '</button>';
-        echo '<button type="submit" class="button-link" name="decision" value="deny">' .
+        echo '<button type="submit" class="button-link" name="decision" value="deny" ' .
+            'form="on-my-behalf-consent-cancel-form">' .
             esc_html__('Cancel connection', 'on-my-behalf-mcp-access') .
-            '</button></p></div></form></div></div>';
+            '</button></p></div></form>';
+
+        // Cancel posts only the request binding and intent, regardless of checkbox count or JavaScript.
+        echo '<form id="on-my-behalf-consent-cancel-form" method="post" action="' . esc_url($url) . '">';
+        self::renderRequestFields($tx, $nonce);
+        echo '</form></div></div>';
     }
 }

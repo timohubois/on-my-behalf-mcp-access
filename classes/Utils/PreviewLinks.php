@@ -171,7 +171,13 @@ final class PreviewLinks
             ],
             $permalink,
         );
-        return is_string($url) && $url !== '' ? $url : null;
+        if (!is_string($url) || $url === '') {
+            return null;
+        }
+
+        // A preview URL filter must retain the native marker required when the link is opened.
+        parse_str((string) wp_parse_url($url, PHP_URL_QUERY), $params);
+        return ($params['preview'] ?? null) === 'true' ? $url : null;
     }
 
     /**

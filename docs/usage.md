@@ -20,7 +20,11 @@ Registration alone grants no account access. Do not use the return address as a 
 
 ### Review the request
 
-The provider's read-only labels are hints, not permission rules or promises about what an application can share. A category checkbox selects the current matching abilities; it does not approve the category or future additions. Search matches titles, IDs and descriptions. **Review selected** clears search and shows every selected ability with its description and type. You can remove individual choices before approving. Approving with nothing selected grants no abilities. Without JavaScript, individual choices and descriptions start expanded.
+When Flynt guidance and ACF saving are available to your account, **Flynt editing** can select the available abilities for content creation and editing, ACF fields, media, revisions and shareable draft previews. This can allow edits to live content and links that let anyone with the URL view a draft. The Flynt shortcut does not select Trash, Restore from Trash or the theme component registry.
+
+**YOLO** adds every ability offered to your account, including eligible abilities from WordPress and other plugins. It can expose private data, change live content, move content to Trash or create shareable draft links. Both shortcuts only check boxes. You can uncheck any ability before approving, and the approval does not include abilities added later.
+
+The provider's read-only labels are hints, not permission rules or promises about what an application can share. Search matches titles, IDs and descriptions. **Review selected abilities** shows every selected ability with its description and type, including choices hidden by the search. You can remove individual choices before approving. Approving with nothing selected grants no abilities. Without JavaScript, use the same individual checkboxes and the native approval form. If WordPress reports that the consent form was incomplete, use your browser’s Back button and try again with fewer abilities or with JavaScript enabled.
 
 **Approval name** is optional. It labels this approval in your Applications list; it doesn't change the name supplied by the app. A blank name uses the app's registered name.
 
@@ -52,7 +56,7 @@ After expiry the URL no longer grants access, but a WordPress user who can edit 
 
 ### Cache and privacy
 
-Use HTTPS and treat the full URL as a secret until expiry. The token stays in the URL: redact it from logs, analytics, traces and error reports. Responses use private/no-store caching, no-referrer and noindex/nofollow/noarchive headers, and the feature sets `DONOTCACHEPAGE`. Early caches can run before WordPress: configure CDNs, proxies and full-page caches to bypass requests with either preview query parameter. Protecting draft HTML does not make uploaded-media URLs private.
+Use HTTPS and treat the full URL as a secret until expiry. The token stays in the URL: redact it from logs, analytics, traces and error reports. Keep the full preview URL unchanged, including WordPress’s `preview=true` parameter. Responses send private/no-store caching, no-referrer and noindex/nofollow/noarchive headers. Caches can run before WordPress or ignore the response headers: configure CDNs, proxies and full-page caches to bypass requests with either `on_my_behalf_preview_id` or `on_my_behalf_preview_token`. Protecting draft HTML does not make uploaded-media URLs private.
 
 ## Server addresses
 

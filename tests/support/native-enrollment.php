@@ -4,6 +4,7 @@
 
 declare(strict_types=1);
 
+use OnMyBehalf\Abilities\Flynt\GetComponents;
 use OnMyBehalf\OAuth\Server;
 use OnMyBehalf\OAuth\Store;
 use OnMyBehalf\Utils\PreviewLinks;
@@ -115,6 +116,38 @@ $assert(
     'The preview ability must be explicitly selected in the native consent form.',
 );
 $assert($choice->getAttribute('name') === 'abilities[]', 'Use the rendered native selection field.');
+$preset = $xpath->query('.//*[@data-on-my-behalf-preset and @hidden]', $form)->item(0);
+$assert($preset instanceof DOMElement, 'Presets are hidden without JavaScript.');
+$offered = [];
+foreach ($xpath->query('.//input[@type="checkbox" and @name="abilities[]"]', $form) as $offeredChoice) {
+    $offered[] = $offeredChoice->getAttribute('value');
+    $assert(!$offeredChoice->hasAttribute('checked'), 'Consent offers ordinary unchecked ability choices.');
+}
+
+if (GetComponents::isAvailable()) {
+    $picker = $xpath->query('.//select[@data-on-my-behalf-preset-select and not(@name)]', $preset)->item(0);
+    $assert($picker instanceof DOMElement, 'Flynt consent offers a non-submitting preset picker.');
+    $flynt = $xpath->query('./option[normalize-space(.)="Flynt editing"]', $picker)->item(0);
+    $assert($flynt instanceof DOMElement, 'The preset picker offers Flynt editing.');
+    $ids = explode(' ', $flynt->getAttribute('data-abilities'));
+    $assert(
+        in_array(PreviewLinks::ABILITY, $ids, true) && in_array('on-my-behalf/save-acf-fields', $ids, true)
+            && !in_array('on-my-behalf/trash-post', $ids, true) && array_diff($ids, $offered) === [],
+        'The Flynt preset suggests only offered choices, including preview and ACF saving but not Trash.',
+    );
+    $all = $xpath->query('./option[normalize-space(.)="YOLO"]', $picker)->item(0);
+} else {
+    $all = $xpath->query('.//button[@type="button" and not(@name)]', $preset)->item(0);
+    $assert(
+        $all instanceof DOMElement && trim($all->textContent) === 'YOLO',
+        'Without Flynt, YOLO is the one non-submitting shortcut.',
+    );
+}
+$assert($all instanceof DOMElement, 'The select-all shortcut is available when the catalog is not empty.');
+$allIds = explode(' ', $all->getAttribute('data-abilities'));
+sort($allIds, SORT_STRING);
+sort($offered, SORT_STRING);
+$assert($allIds === $offered, 'YOLO contains exactly the same ability IDs as the consent checklist.');
 $input['abilities'] = [PreviewLinks::ABILITY];
 $input['decision'] = 'approve';
 [, $return] = $request($form->getAttribute('action'), $input, 302);

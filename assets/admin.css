@@ -36,6 +36,12 @@ body.on-my-behalf-access-page.admin-color-fresh { --wp-admin-theme-color: #007cb
 .on-my-behalf-consent-summary dd { margin: 0; }
 .on-my-behalf-consent .form-wrap { border-top: 1px solid #dcdcde; margin-top: 1.25em; padding-top: 0.5em; }
 .on-my-behalf-consent .on-my-behalf-block-label { font-weight: 600; padding-bottom: 4px; }
+.on-my-behalf-consent-preset { background: #f6f7f7; margin: 1em 0; padding: 12px 16px; }
+.on-my-behalf-consent-preset .on-my-behalf-block-label { display: block; }
+.on-my-behalf-consent-preset select { min-width: min(12em, 100%); max-width: 100%; }
+.on-my-behalf-consent-preset p { margin: 0.6em 0; }
+.on-my-behalf-consent-preset p:empty { margin: 0; }
+.on-my-behalf-consent-preset .button { max-width: 100%; height: auto; white-space: normal; }
 .on-my-behalf-action-group { border-top: 1px solid #dcdcde; padding: 8px 0; }
 .on-my-behalf-action-group > h3 { margin: 0.5em 0; }
 .on-my-behalf-actions .on-my-behalf-action { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 10px; padding: 8px 0 8px 12px; }

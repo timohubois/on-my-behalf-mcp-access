@@ -212,6 +212,28 @@ add_filter('OnMyBehalf/isMcpAccessAvailableForUser', static function (bool $avai
 
 Returning `false` blocks new connections and stops existing apps from using or refreshing this account's access. It does not delete approvals or stop the user from revoking them. Returning `true` does not grant WordPress capabilities or approve an app. Other MCP servers are unaffected.
 
+### Consent ability presets
+
+`OnMyBehalf/consentAbilityPresets` runs when the consent screen has at least one ability to offer. The first argument is an array of presets: `yolo` by default, plus `flynt-editing` when Flynt guidance and ACF saving are offered. The second argument is the list of exact ability IDs offered to the current account on that screen.
+
+Return the presets in the order you want them shown. You can append, replace, or remove entries by key; return `[]` to hide all shortcuts. Each preset needs a nonempty plain-text `label`, a plain-text `description` of what it can do, and an `abilities` array of exact IDs. Duplicate and unavailable IDs are removed, and empty or malformed presets are not shown. A non-array result hides all shortcuts.
+
+For example, replace **YOLO** with a narrower review shortcut and keep **Flynt editing** when available:
+
+```php
+add_filter('OnMyBehalf/consentAbilityPresets', static function (array $presets): array {
+    unset($presets['yolo']);
+    $presets['editorial-review'] = [
+        'label' => 'Editorial review',
+        'description' => 'Read content and revisions. Reads may include private content.',
+        'abilities' => ['on-my-behalf/get-posts', 'on-my-behalf/get-post-revisions'],
+    ];
+    return $presets;
+});
+```
+
+This changes only the shortcuts. It does not change the checkbox list, grant permissions, or modify existing approvals. The user must still select, review, and approve the exact abilities.
+
 ## MCP clients
 
 Only Authorization Code with PKCE S256 and optional refresh are supported. Metadata, exact resource/audience, client/redirect binding, short access life, rotation/replay protection and revocation are required parts of the supported profile.

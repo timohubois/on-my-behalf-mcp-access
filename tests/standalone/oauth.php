@@ -2915,12 +2915,44 @@ try {
     ];
     $store->transaction(fn() => $store->put('consent', $consentTx, $consentRecord, time() + 600));
     $_SERVER['REQUEST_METHOD'] = 'POST';
-    $_POST = [
+    $consentPost = [
         'transaction' => $consentTx,
         '_wpnonce' => 'valid-on_my_behalf_consent_' . $consentTx,
-        'decision' => 'approve',
-        'abilities' => ['test/write'],
     ];
+    $beforeDecision = [$store->rows('grant'), $store->rows('code'), $GLOBALS['oauth_test_db']->writes ?? null];
+    $invalidPosts = [
+        'missing decision' => ['abilities' => ['test/write']],
+        'unknown decision' => ['decision' => 'unknown'],
+        'array decision' => ['decision' => ['approve']],
+    ];
+    $invalidSelections = ['[', 'null', '{"0":"test/write"}', '["test/write","test/write"]', '["test/unavailable"]', []];
+    foreach ($invalidSelections as $index => $compact) {
+        $invalidPosts['invalid packed choice ' . $index] = ['decision' => 'approve', 'selected_abilities' => $compact];
+    }
+    $invalidPosts['both encodings'] = [
+        'decision' => 'approve',
+        'selected_abilities' => '["test/write"]',
+        'abilities' => ['test/read'],
+    ];
+    foreach ($invalidPosts as $case => $invalidPost) {
+        $_POST = $consentPost + $invalidPost;
+        unset($GLOBALS['consent_redirect']);
+        $status = null;
+        try {
+            (new OnMyBehalf\Admin\Consent())->authorize();
+        } catch (OAuthAdminFailure $error) {
+            $status = $error->status;
+        }
+        verify(
+            $status === 400 && !isset($GLOBALS['consent_redirect'])
+                && $store->get('consent', $consentTx)['used'] === false,
+            'Invalid consent responds locally without redirecting or consuming the transaction: ' . $case,
+        );
+        $afterDecision = [$store->rows('grant'), $store->rows('code'), $GLOBALS['oauth_test_db']->writes ?? null];
+        verify($beforeDecision === $afterDecision, 'Invalid consent creates no grant or code and makes no writes');
+    }
+
+    $_POST = $consentPost + ['decision' => 'approve', 'selected_abilities' => '["test/write"]'];
     $GLOBALS['eligible'] = false;
     $GLOBALS['enabled'] = false;
     try {
@@ -2939,7 +2971,7 @@ try {
         $consented['policy'] === 'self-service'
             && $consented['expires'] === 0
             && $consented['abilities'] === ['test/write'],
-        'Actual fresh consent writes the self-service marker with no absolute family expiry or inherited ceiling',
+        'Packed approval stores the exact checked IDs and the self-service marker without an inherited ceiling',
     );
     verify(
         $consented['user_id'] === 7
@@ -3122,6 +3154,7 @@ try {
         );
         $_POST['decision'] = 'deny';
         $_POST['approval_name'] = [];
+        $_POST['selected_abilities'] = [];
         $catalogReads = $GLOBALS['ability_catalog_reads'];
         try {
             (new OnMyBehalf\Admin\Consent())->authorize();

@@ -22,7 +22,9 @@ final class EditorContext
 
         $before = [];
         foreach (['current_screen', 'typenow', 'taxnow'] as $name) {
-            $before[$name] = [array_key_exists($name, $GLOBALS), $GLOBALS[$name] ?? null];
+            if (array_key_exists($name, $GLOBALS)) {
+                $before[$name] = $GLOBALS[$name];
+            }
         }
         try {
             $screen = WP_Screen::get($post_type);
@@ -39,12 +41,20 @@ final class EditorContext
             if (function_exists('acf_get_store')) {
                 acf_get_store('values')->reset();
             }
-            foreach ($before as $name => [$existed, $value]) {
-                if ($existed) {
-                    $GLOBALS[$name] = $value;
-                } else {
-                    unset($GLOBALS[$name]);
-                }
+            if (array_key_exists('current_screen', $before)) {
+                $GLOBALS['current_screen'] = $before['current_screen'];
+            } else {
+                unset($GLOBALS['current_screen']);
+            }
+            if (array_key_exists('typenow', $before)) {
+                $GLOBALS['typenow'] = $before['typenow'];
+            } else {
+                unset($GLOBALS['typenow']);
+            }
+            if (array_key_exists('taxnow', $before)) {
+                $GLOBALS['taxnow'] = $before['taxnow'];
+            } else {
+                unset($GLOBALS['taxnow']);
             }
         }
     }

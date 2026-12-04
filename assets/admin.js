@@ -30,6 +30,37 @@
     }))
     const choices = groups.flatMap(group => group.choices)
     const selected = () => choices.filter(choice => choice.input.checked)
+    const preset = form.querySelector('[data-on-my-behalf-preset]')
+    const addPreset = preset?.querySelector('[data-on-my-behalf-add-preset]')
+    const presetSelect = preset?.querySelector('[data-on-my-behalf-preset-select]')
+    const presetDescription = preset?.querySelector('[data-on-my-behalf-preset-description]')
+    const presetSource = () => presetSelect ? presetSelect.selectedOptions[0] : addPreset
+    const unselectedPresetChoices = () => {
+      const ids = new Set((presetSource()?.dataset.abilities || '').split(' '))
+      return choices.filter(({ input }) => !input.checked && ids.has(input.value))
+    }
+    const updatePreset = () => {
+      if (!addPreset) return
+      const total = unselectedPresetChoices().length
+      // Core styles aria-disabled buttons. Keep focus when the user's click selects the last ability.
+      addPreset.setAttribute('aria-disabled', String(total === 0))
+      if (presetSelect) {
+        const description = presetSource()?.dataset.description || ''
+        if (presetDescription.textContent !== description) presetDescription.textContent = description
+        addPreset.disabled = !presetSelect.value
+        if (!presetSelect.value) {
+          addPreset.textContent = __('Add abilities', 'on-my-behalf-mcp-access')
+        } else if (total === 0) {
+          addPreset.textContent = __('All preset abilities selected', 'on-my-behalf-mcp-access')
+        } else {
+          /* translators: %s: Number of additional abilities this preset will select. */
+          addPreset.textContent = sprintf(
+            _n('Add %s ability', 'Add %s abilities', total, 'on-my-behalf-mcp-access'),
+            numbers.format(total)
+          )
+        }
+      }
+    }
     const updateDecision = () => {
       const total = selected().length
       if (reviewing && decision.parentNode !== form) form.append(decision)
@@ -52,6 +83,7 @@
       /* translators: %s: number of selected abilities. */
       const message = total === 0 ? __('No abilities selected.', 'on-my-behalf-mcp-access') : sprintf(_n('%s ability selected.', '%s abilities selected.', total, 'on-my-behalf-mcp-access'), numbers.format(total))
       if (count.textContent !== message) count.textContent = message
+      updatePreset()
     }
     const filter = () => {
       const term = search.value.trim().toLocaleLowerCase()
@@ -79,6 +111,16 @@
     form.addEventListener('change', (event) => {
       if (event.target.matches('[data-on-my-behalf-choice]')) updateDecision()
     })
+    if (addPreset) {
+      presetSelect?.addEventListener('change', updatePreset)
+      addPreset.addEventListener('click', () => {
+        const additions = unselectedPresetChoices()
+        if (additions.length === 0) return
+        additions.forEach(({ input }) => { input.checked = true })
+        updateDecision()
+      })
+      preset.hidden = false
+    }
     reviewButton.addEventListener('click', () => {
       const items = selected().map(({ copy }) => {
         const item = document.createElement('li')
@@ -103,6 +145,15 @@
     name.querySelector('input').addEventListener('keydown', (event) => {
       // Typing the optional label is not an approval.
       if (event.key === 'Enter') event.preventDefault()
+    })
+    form.addEventListener('formdata', ({ formData }) => {
+      if (formData.get('decision') !== 'approve') return
+      const ids = formData.getAll('abilities[]')
+      formData.delete('abilities[]')
+      formData.set('selected_abilities', JSON.stringify(ids))
+      // Keep Approve last so truncated form input cannot approve an incomplete selection.
+      formData.delete('decision')
+      formData.set('decision', 'approve')
     })
     window.addEventListener('pageshow', () => {
       reviewing = false

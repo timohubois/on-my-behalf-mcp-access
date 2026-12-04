@@ -8,6 +8,7 @@ require_once __DIR__ . '/../support/fail-on-diagnostics.php';
 
 require __DIR__ . '/../support/admin-access-fixture.php';
 
+use OnMyBehalf\Admin\AbilityPresets;
 use OnMyBehalf\Admin\Applications;
 use OnMyBehalf\OAuth\Approvals;
 use OnMyBehalf\Utils\AbilityAccess;
@@ -100,6 +101,137 @@ $assert(
     strpos($html, 'A &lt;resource&gt;') < strpos($html, 'Z tool'),
     'Individual choices follow the shared natural label order.',
 );
+$renderPresets = static function (array $presets) use ($parse): DOMXPath {
+    ob_start();
+    AbilityPresets::render($presets);
+    return $parse('<form method="post">' . ob_get_clean() . '</form>');
+};
+$expected = array_map(static fn(string $id): string => 'on-my-behalf/' . $id, [
+    'get-posts', 'create-post', 'update-post', 'get-post-lock', 'set-post-lock',
+    'get-post-revisions', 'restore-post-revision', 'create-preview-link',
+    'search-media', 'get-media', 'upload-media', 'update-media',
+    'get-fields', 'get-field-definition', 'get-layout', 'get-field', 'save-acf-fields',
+    'flynt-content-guide', 'compose-flynt-content', 'edit-flynt-content',
+]);
+$offered = $catalog;
+$excluded = ['on-my-behalf/trash-post', 'on-my-behalf/untrash-post', 'on-my-behalf/get-flynt-components'];
+foreach ([...$expected, ...$excluded] as $id) {
+    $offered[$id] = standaloneAbility($id);
+}
+$presets = AbilityPresets::forChoices($offered);
+$assert(
+    count($presets) === 2 && $presets[0]['abilities'] === $expected,
+    'The Flynt shortcut covers the full editorial workflow without pulling in other offered actions.',
+);
+$assert(
+    $presets[1]['label'] === 'YOLO' && $presets[1]['abilities'] === array_keys($offered),
+    'YOLO includes all offered abilities, including abilities from other providers and Trash.',
+);
+$allowed = $offered;
+unset($allowed['on-my-behalf/upload-media'], $allowed['on-my-behalf/restore-post-revision']);
+$limited = AbilityPresets::forChoices($allowed);
+$assert(
+    $limited[0]['abilities'] === array_values(array_filter($expected, static fn($id) => isset($allowed[$id])))
+        && $limited[1]['abilities'] === array_keys($allowed),
+    'Neither shortcut can select a tool that is not already offered to this account.',
+);
+foreach (['on-my-behalf/flynt-content-guide', 'on-my-behalf/save-acf-fields'] as $required) {
+    $unavailable = $offered;
+    unset($unavailable[$required]);
+    $onlyAll = AbilityPresets::forChoices($unavailable);
+    $assert(
+        count($onlyAll) === 1 && $onlyAll[0]['abilities'] === array_keys($unavailable),
+        'Only YOLO is offered without both Flynt guidance and ACF saving.',
+    );
+}
+$assert(
+    $renderPresets(AbilityPresets::forChoices([]))->query('//*[@data-on-my-behalf-preset]')->length === 0,
+    'No preset controls when no abilities are offered.',
+);
+$stock = AbilityPresets::forChoices($catalog);
+$single = $renderPresets($stock);
+$shortcut = $single->query('//*[@data-on-my-behalf-preset and @hidden]//button[@type="button"]')->item(0);
+$assert(
+    $shortcut instanceof DOMElement
+        && explode(' ', $shortcut->getAttribute('data-abilities')) === array_keys($catalog)
+        && trim($shortcut->textContent) === 'YOLO'
+        && $single->query('//select | //input | //button[@name]')->length === 0,
+    'One preset uses one non-submit button with no extra form fields; it stays hidden without JavaScript.',
+);
+$assert(
+    $single->query('//*[@id="' . $shortcut->getAttribute('aria-describedby') . '"]')->item(0)?->textContent
+        === $stock[0]['description'],
+    'The broad access disclosure is associated with the select-all shortcut.',
+);
+$multiple = $renderPresets($limited);
+$select = $multiple->query('//*[@data-on-my-behalf-preset and @hidden]//select[not(@name)]')->item(0);
+$assert(
+    $select instanceof DOMElement
+        && $multiple->query('./option', $select)->length === 3
+        && $multiple->query('./option[1][@value=""]', $select)->length === 1
+        && $multiple->query('//select[@name] | //input | //button[@name or @type="submit"]')->length === 0
+        && $multiple->query('//button[@disabled and @type="button"]')->length === 1,
+    'Multiple presets use one blank-first native picker with no submitted preset value.',
+);
+$add = $multiple->query('//button[@data-on-my-behalf-add-preset]')->item(0);
+$description = $multiple->query('//*[@data-on-my-behalf-preset-description]')->item(0);
+$assert(
+    $add instanceof DOMElement && $description instanceof DOMElement
+        && $add->getAttribute('aria-describedby') === $description->getAttribute('id'),
+    'The picker’s Add button is associated with the current preset warning.',
+);
+foreach ($limited as $index => $preset) {
+    $option = $multiple->query('./option[@value="' . $index . '"]', $select)->item(0);
+    $assert(
+        $option instanceof DOMElement && trim($option->textContent) === $preset['label']
+            && explode(' ', $option->getAttribute('data-abilities')) === $preset['abilities']
+            && $option->getAttribute('data-description') === $preset['description'],
+        'Each preset renders its own set of offered IDs and describes its effects.',
+    );
+}
+$withMarkup = array_replace($limited[1], ['label' => 'Test <label>', 'description' => 'Test & compare <choices>.']);
+$escaped = $renderPresets([$limited[0], $withMarkup])->query('//option[last()]')->item(0);
+$assert(
+    $escaped instanceof DOMElement && trim($escaped->textContent) === $withMarkup['label']
+        && $escaped->getAttribute('data-description') === $withMarkup['description'],
+    'Preset labels and descriptions remain text in the picker.',
+);
+$hook = 'OnMyBehalf/consentAbilityPresets';
+add_filter($hook, static function (array $defaults, array $offeredIds) use ($assert, $limited, $allowed): array {
+    $assert(
+        $defaults === ['flynt-editing' => $limited[0], 'yolo' => $limited[1]] && $offeredIds === array_keys($allowed),
+        'Site code receives the eligible IDs and the translated defaults under stable keys.',
+    );
+    unset($defaults['yolo']);
+    $defaults['editorial-review'] = [
+        'label' => 'Editorial review',
+        'description' => 'Read content and revisions. Reads may include private content.',
+        'abilities' => [
+            'on-my-behalf/get-posts', ['bad'], 'on-my-behalf/upload-media', 12,
+            'on-my-behalf/get-posts', 'on-my-behalf/get-post-revisions',
+        ],
+    ];
+    $defaults[] = ['label' => 'Unavailable', 'description' => 'No access', 'abilities' => ['native/private']];
+    $defaults[] = ['label' => 'No description', 'abilities' => ['on-my-behalf/get-posts']];
+    $defaults[] = ['label' => 'Bad IDs', 'description' => 'Not a preset', 'abilities' => 'on-my-behalf/get-posts'];
+    $defaults[] = false;
+    return $defaults;
+}, 10, 2);
+$custom = AbilityPresets::forChoices($allowed);
+$assert(
+    $custom === [$limited[0], [
+        'label' => 'Editorial review',
+        'description' => 'Read content and revisions. Reads may include private content.',
+        'abilities' => ['on-my-behalf/get-posts', 'on-my-behalf/get-post-revisions'],
+    ]],
+    'Site code can remove defaults and add a shortcut; only unique offered IDs in valid presets survive.',
+);
+unset($state['hooks'][$hook]);
+foreach ([[], null] as $disabled) {
+    add_filter($hook, static fn() => $disabled);
+    $assert(AbilityPresets::forChoices($allowed) === [], 'An empty or invalid filter result shows no shortcuts.');
+    unset($state['hooks'][$hook]);
+}
 $client = (new Store())->get('client', 'client-a');
 $named = adminGrant('alpha');
 $named['label'] = 'Laptop <editor>';

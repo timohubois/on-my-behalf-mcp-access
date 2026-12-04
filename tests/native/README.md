@@ -73,4 +73,12 @@ This example neither provisions the fixture nor authorizes another case. For the
 
 For the preview regression, privately supply `ON_MY_BEHALF_OWNED_TOKEN` and `ON_MY_BEHALF_TEST_PREVIEW_APPROVAL` (the exact newly enrolled approval ID for that token). The selected administrator must be distinct from the test editor, and the approval must be dedicated to this disposable run; the suite changes its selected preview action and revokes it at the end. Use a fresh bearer so the HTTP cases fit inside its lifetime.
 
-See [development and release checks](../../docs/development.md#github-actions-and-releases) for verification beyond these WP-CLI tests.
+## Browser check: large consent selections
+
+On a disposable Flynt/ACF fixture with more than 64 offered abilities, set `max_input_vars=64` in the fixture’s HTTP PHP process only. Use a fresh application request through the client and the native login for each case:
+
+1. With JavaScript enabled, choose **YOLO**, **Add**, and **Review**. Approve and verify that the code exchange succeeds and the saved grant contains exactly the reviewed IDs.
+2. Repeat through **Review**, then choose **Cancel connection**. Verify that the client receives `access_denied` and no grant or authorization code is created.
+3. Disable JavaScript, check every ability manually, and approve. Expect the native incomplete-form page (HTTP 400), no callback, and no new grant or code. Use the browser’s Back button, leave one ability checked, and approve again. Verify that the same request succeeds and only that ability is saved.
+
+This is a manual browser check; the native suite above does not run it. See [development and release checks](../../docs/development.md#github-actions-and-releases) for verification beyond these WP-CLI tests.

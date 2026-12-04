@@ -771,6 +771,15 @@ try {
             && $submitters->item(2)->getAttribute('value') === 'deny' && $store->retainedRows() === $beforeConsent,
         'Consent has no aggregate permissions or implicit approval and does not create an OAuth record.',
     );
+    $cancelForm = $consent->query('//form[@id="on-my-behalf-consent-cancel-form" and @method="post"]')->item(0);
+    $assert(
+        $cancelForm instanceof DOMElement
+            && $cancelForm->getAttribute('action') === Server::authorizationUrl()
+            && $submitters->item(2)->getAttribute('form') === $cancelForm->getAttribute('id')
+            && $hidden($consent, $cancelForm) === $hidden($consent, $form)
+            && $consent->query('./*', $cancelForm)->length === 2,
+        'The native Cancel button submits only its own form with the same nonce and transaction.',
+    );
     $assert(
         $form->getAttribute('action') === Server::authorizationUrl()
             && $consent->query('//details[summary="Connection details"]//code')->item(0)?->textContent
@@ -787,6 +796,31 @@ try {
             && $consent->query('//input[@data-on-my-behalf-select-all]')->length === 0
             && $consent->query('//label[text()="Filter abilities"]/parent::p[@hidden]')->length === 1,
         'Consent groups native offerings without collapsed choices or a bulk permission control.',
+    );
+
+    $customPresets = static fn(): array => [[
+        'label' => 'Site review',
+        'description' => 'Read the offered resource.',
+        'abilities' => [$resource, $restricted],
+    ]];
+    add_filter('OnMyBehalf/consentAbilityPresets', $customPresets);
+    try {
+        $customConsent = $respond(
+            static fn() => Consent::renderForm($tx, $application, $client['redirects'][0], $candidates),
+        );
+    } finally {
+        remove_filter('OnMyBehalf/consentAbilityPresets', $customPresets);
+    }
+    $customConsent = $dom($customConsent['html']);
+    $shortcut = $customConsent->query('//button[@data-on-my-behalf-add-preset and not(@name)]')->item(0);
+    $customChoices = $customConsent->query('//input[@type="checkbox" and @name="abilities[]"]');
+    $assert(
+        $shortcut instanceof DOMElement && trim($shortcut->textContent) === 'Site review'
+            && $shortcut->getAttribute('data-abilities') === $resource
+            && $customChoices->length === count($choiceNames)
+            && $customConsent->query('//input[@type="checkbox" and @checked]')->length === 0
+            && $store->retainedRows() === $beforeConsent,
+        'A site filter replaces shortcuts without expanding choices, checking boxes or changing stored access.',
     );
 
     // Real bulk and single review/POST, with exact-target confirmation and no write on review or rejection.

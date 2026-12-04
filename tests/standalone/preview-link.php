@@ -513,9 +513,10 @@ $request = static function (
     string $method = 'GET',
 ): WP|PreviewResponse {
     $_SERVER['REQUEST_METHOD'] = $method;
-    $_GET = array_merge(['on_my_behalf_preview_id' => '42', 'on_my_behalf_preview_token' => $token], $params);
+    $params += ['preview' => 'true', 'on_my_behalf_preview_id' => '42', 'on_my_behalf_preview_token' => $token];
+    $_GET = $params;
     $wp = new WP();
-    $wp->query_vars = $query;
+    $wp->query_vars = $query + ['preview' => $params['preview']];
     try {
         (new DraftPreviews())->authorize($wp);
         return $wp;
@@ -640,6 +641,12 @@ foreach ([null, false, '', 42, []] as $filtered_url) {
         'Invalid filtered URLs cannot become a successful response.',
     );
 }
+$fixture_filters['preview_post_link'] = static fn(string $url): string => str_replace('&preview=true', '', $url);
+$missing = $issue();
+$assert(
+    $missing instanceof WP_Error && $missing->get_error_code() === 'on_my_behalf_preview_error',
+    'A URL filter that removes the native preview parameter cannot issue an unusable share link.',
+);
 $fixture_filters['post_link'] = static fn(): string => '';
 $missing = $issue();
 $assert(

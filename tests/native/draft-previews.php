@@ -333,6 +333,7 @@ try {
         'Keep native post and preview metadata separate.',
     );
     parse_str(wp_parse_url($link['preview_url'], PHP_URL_QUERY), $params);
+    $assert(($params['preview'] ?? null) === 'true', 'The share link retains the native preview URL parameter.');
     $token = $params['on_my_behalf_preview_token'];
     [, $deadline, $approval, $signature] = explode('.', $token);
     $assert(
@@ -507,6 +508,9 @@ try {
     foreach (['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as $method) {
         $denied($fetch($link['preview_url'], $method));
     }
+    $denied($fetch(remove_query_arg('preview', $link['preview_url'])));
+    $denied($fetch(add_query_arg('preview', 'false', $link['preview_url'])));
+    $denied($fetch(add_query_arg('preview', ['true'], $link['preview_url'])));
     $denied($fetch(remove_query_arg('on_my_behalf_preview_token', $link['preview_url'])));
     $denied($fetch(add_query_arg('on_my_behalf_preview_id', $id, home_url('/'))));
     foreach (
