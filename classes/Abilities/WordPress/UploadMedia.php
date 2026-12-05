@@ -121,6 +121,12 @@ final class UploadMedia
         }
 
         $encoded = $input['data_base64'] ?? null;
+        // JSON uploads bypass PHP's multipart file limit. Check base64 length before copying the bytes.
+        $limit = max(0, wp_max_upload_size());
+        $maxEncodedLength = 4 * (intdiv($limit, 3) + (int) ($limit % 3 !== 0));
+        if (is_string($encoded) && strlen($encoded) > $maxEncodedLength) {
+            return self::uploadSizeError();
+        }
         $bytes = is_string($encoded) ? base64_decode($encoded, true) : false;
         if (false === $bytes || '' === $bytes || base64_encode($bytes) !== $encoded) {
             return new WP_Error(
@@ -128,12 +134,8 @@ final class UploadMedia
                 __('Supply canonical base64 file bytes.', 'on-my-behalf-mcp-access'),
             );
         }
-        // PHP's multipart file limit does not apply to file bytes carried inside MCP JSON.
-        if (strlen($bytes) > wp_max_upload_size()) {
-            return new WP_Error(
-                'on_my_behalf_upload_size',
-                __('The file exceeds the site’s WordPress upload limit.', 'on-my-behalf-mcp-access'),
-            );
+        if (strlen($bytes) > $limit) {
+            return self::uploadSizeError();
         }
 
         $attachment_id = null;
@@ -206,6 +208,14 @@ final class UploadMedia
             },
             $attachment_id,
             $may_be_partial,
+        );
+    }
+
+    private static function uploadSizeError(): WP_Error
+    {
+        return new WP_Error(
+            'on_my_behalf_upload_size',
+            __('The file exceeds the site’s WordPress upload limit.', 'on-my-behalf-mcp-access'),
         );
     }
 }

@@ -240,6 +240,19 @@ namespace {
     } finally {
         remove_filter('upload_size_limit', $smaller_limit);
     }
+    $tiny_limit = static fn(): int => 6;
+    add_filter('upload_size_limit', $tiny_limit);
+    try {
+        $invalid = array_replace($large_input, ['data_base64' => '!!!!!!!!!!!!']);
+        $result = OnMyBehalf\Abilities\WordPress\UploadMedia::execute($invalid);
+        $assert(
+            $result instanceof WP_Error && $result->get_error_code() === 'on_my_behalf_upload_size'
+                && WP_REST_Attachments_Controller::$seen === $saved,
+            'An encoded file beyond the native size limit is rejected before decoding or calling the controller.',
+        );
+    } finally {
+        remove_filter('upload_size_limit', $tiny_limit);
+    }
     \OnMyBehalf\Tests\report(
         "Success: {$count} upload byte/argument boundary assertions passed "
         . "with core request/hooks and controller doubles.\n",
