@@ -435,10 +435,9 @@ final class Settings
         ) {
             wp_die(esc_html__('Invalid setup action.', 'on-my-behalf-mcp-access'), '', ['response' => 400]);
         }
-        if (
-            !is_string($post['_wpnonce'] ?? null)
-            || !wp_verify_nonce($post['_wpnonce'], self::MAINTENANCE . "_{$operation}_{$binding}")
-        ) {
+        $rawNonce = $post['_wpnonce'] ?? null;
+        $nonce = is_string($rawNonce) ? sanitize_text_field($rawNonce) : '';
+        if ($nonce !== $rawNonce || !wp_verify_nonce($nonce, self::MAINTENANCE . "_{$operation}_{$binding}")) {
             wp_die(esc_html__('Review Setup again before continuing.', 'on-my-behalf-mcp-access'), '', [
                 'response' => 403,
             ]);

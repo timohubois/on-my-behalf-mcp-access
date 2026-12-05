@@ -226,10 +226,9 @@ final class UserApprovals
                 'response' => 400,
             ]);
         }
-        if (
-            !is_string($post['_wpnonce'] ?? null)
-            || !wp_verify_nonce($post['_wpnonce'], self::REVOKE . "_{$target}_{$mode}_{$selection}")
-        ) {
+        $rawNonce = $post['_wpnonce'] ?? null;
+        $nonce = is_string($rawNonce) ? sanitize_text_field($rawNonce) : '';
+        if ($nonce !== $rawNonce || !wp_verify_nonce($nonce, self::REVOKE . "_{$target}_{$mode}_{$selection}")) {
             wp_die(esc_html__('Review the selection again before revoking.', 'on-my-behalf-mcp-access'), '', [
                 'response' => 403,
             ]);

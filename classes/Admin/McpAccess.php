@@ -581,11 +581,7 @@ final class McpAccess
         if (is_wp_error($result)) {
             $message = esc_html($result->get_error_message());
             if ($result->get_error_code() === 'on_my_behalf_uncertain') {
-                $url = add_query_arg(
-                    'on_my_behalf_connection',
-                    $post['on_my_behalf_connection'],
-                    self::url(get_current_user_id(), 'actions'),
-                );
+                $url = self::actionUrl(get_current_user_id(), $post['on_my_behalf_connection']);
                 $message .=
                     ' <a href="' .
                     esc_url($url) .
@@ -596,22 +592,27 @@ final class McpAccess
             wp_die(wp_kses_post($message), '', ['response' => absint($result->get_error_data()['status'])]);
         }
         $navigation = $result['navigation'] + ['on_my_behalf_access_saved' => '1'];
-        $url = add_query_arg(
-            $navigation,
-            add_query_arg(
-                'on_my_behalf_connection',
-                $result['grant']['id'],
-                self::url($result['id'], 'actions'),
-            ),
-        );
+        $url = self::actionUrl($result['id'], $result['grant']['id'], $navigation);
         wp_safe_redirect($url . '#on-my-behalf-access-saved');
         exit;
+    }
+
+    private static function actionUrl(int $id, string $grantId, array $navigation = []): string
+    {
+        // add_query_arg() does not encode new values. Keep exact legacy IDs and search text as one value each.
+        $query = array_map(
+            static fn(string|int $value): string => rawurlencode((string) $value),
+            ['on_my_behalf_connection' => $grantId] + $navigation,
+        );
+        return add_query_arg($query, self::url($id, 'actions'));
     }
 
     private function updateAccess(array $post): array|\WP_Error
     {
         $id = filter_var($post['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $grantId = $post['on_my_behalf_connection'] ?? null;
+        $rawNonce = $post['on_my_behalf_access_nonce'] ?? null;
+        $nonce = is_string($rawNonce) ? sanitize_text_field($rawNonce) : '';
         if (
             !isset($_SERVER['REQUEST_METHOD'])
             || $_SERVER['REQUEST_METHOD'] !== 'POST'
@@ -621,11 +622,8 @@ final class McpAccess
             || $grantId === ''
             || strlen($grantId) > 128
             || ($this->user !== null && $this->user->ID !== $id)
-            || !is_string($post['on_my_behalf_access_nonce'] ?? null)
-            || !wp_verify_nonce(
-                $post['on_my_behalf_access_nonce'],
-                'on_my_behalf_application_' . $id . '_' . $grantId,
-            )
+            || $nonce !== $rawNonce
+            || !wp_verify_nonce($nonce, 'on_my_behalf_application_' . $id . '_' . $grantId)
         ) {
             return new \WP_Error(
                 'on_my_behalf_authorization',
@@ -662,12 +660,7 @@ final class McpAccess
                 if (array_key_exists('filter_action', $post)) {
                     unset($navigation['paged']);
                 }
-                wp_safe_redirect(
-                    add_query_arg(
-                        $navigation,
-                        add_query_arg('on_my_behalf_connection', $grantId, self::url($id, 'actions')),
-                    ),
-                );
+                wp_safe_redirect(self::actionUrl($id, $grantId, $navigation));
                 exit;
             }
             if (

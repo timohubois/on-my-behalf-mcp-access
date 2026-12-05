@@ -493,28 +493,16 @@ function add_query_arg(mixed $args, mixed $value, ?string $url = null): string
     } else {
         $args = [$args => $value];
     }
-    $parts = wp_parse_url($url);
-    $query = [];
-    parse_str($parts['query'] ?? '', $query);
-    foreach ($args as $key => $item) {
-        if ($item === false) {
-            unset($query[$key]);
-        } else {
-            $query[$key] = $item;
-        }
-    }
-    $base = '';
-    if (isset($parts['scheme'])) {
-        $base = $parts['scheme'] . '://' . $parts['host'];
-    }
-    $base .= $parts['path'] ?? '';
-    if ($query !== []) {
-        $base .= '?' . http_build_query($query);
-    }
-    if (isset($parts['fragment'])) {
-        $base .= '#' . $parts['fragment'];
-    }
-    return $base;
+    [$base, $fragment] = array_pad(explode('#', $url, 2), 2, null);
+    [$base, $search] = array_pad(explode('?', $base, 2), 2, '');
+    parse_str($search, $query);
+    // Core re-encodes existing values, but callers must encode any new values before passing them in.
+    array_walk_recursive($query, static function (string &$item): void {
+        $item = urlencode($item);
+    });
+    $query = array_filter(array_replace($query, $args), static fn(mixed $item): bool => $item !== false);
+    $search = preg_replace('/=(&|$)/', '$1', urldecode(http_build_query($query)));
+    return $base . ($search === '' ? '' : '?' . $search) . ($fragment === null ? '' : '#' . $fragment);
 }
 function wp_make_link_relative(string $url): string
 {
