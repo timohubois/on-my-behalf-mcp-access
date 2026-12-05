@@ -72,6 +72,13 @@ final class Media
         if (is_wp_error($valid)) {
             return $valid;
         }
+        if ($request->has_param('post') && !EditorialContent::supportsMediaParent((int) $request['post'])) {
+            return new WP_Error(
+                'on_my_behalf_media_parent',
+                __('Media can only be attached to a WordPress post or page.', 'on-my-behalf-mcp-access'),
+                ['status' => 403],
+            );
+        }
         return $request;
     }
 

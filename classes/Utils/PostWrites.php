@@ -20,11 +20,7 @@ final class PostWrites
 
     public static function supportsType(string $name): bool
     {
-        // ACF's own registry identifies definitions, not ordinary content or field values.
-        if (
-            function_exists('acf_get_internal_post_type_instance')
-            && acf_get_internal_post_type_instance($name)
-        ) {
+        if (!EditorialContent::supportsType($name)) {
             return false;
         }
         $type = get_post_type_object($name);
@@ -48,9 +44,7 @@ final class PostWrites
             return false;
         }
         $post = get_post($input['post_id']);
-        return $post instanceof WP_Post
-            && !in_array($post->post_type, ['attachment', 'revision'], true)
-            && current_user_can('delete_post', $post->ID);
+        return $post instanceof WP_Post && current_user_can('delete_post', $post->ID);
     }
 
     public static function checkSaveStatus(?WP_Post $post): ?WP_Error

@@ -58,7 +58,7 @@ final class UntrashPost
     private static function description(): string
     {
         return implode(' ', [
-            __('Restore a blog post, page or supported custom post type entry from Trash.', 'on-my-behalf-mcp-access'),
+            __('Restore a WordPress post or page from Trash.', 'on-my-behalf-mcp-access'),
             __('Your account must have permission to delete and edit the post.', 'on-my-behalf-mcp-access'),
 
             __('Restored posts are normally drafts. Check the status WordPress saved.', 'on-my-behalf-mcp-access'),

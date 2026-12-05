@@ -106,6 +106,7 @@ $native_before = get_posts([
     'fields' => 'ids',
 ]);
 $parent = 0;
+$navigation = 0;
 $hook = null;
 try {
     $assert((bool) $upload && (bool) $update, 'Both native write abilities registered.');
@@ -193,6 +194,31 @@ try {
     );
     $assert(is_wp_error($update->execute(['id' => $id])), 'No-op update rejected by schema.');
     $assert(is_wp_error($update->execute(['id' => $parent, 'alt_text' => 'no'])), 'Non-attachment denied.');
+    $navigation = wp_insert_post(['post_type' => 'wp_navigation', 'post_status' => 'draft']);
+    $assert($navigation > 0 && current_user_can('edit_post', $navigation), 'Own an editable navigation record.');
+    $before = get_post($id)->to_array();
+    $before_ids = $ids;
+    $denied = [
+        $update->execute(['id' => $id, 'post' => $navigation]),
+        $upload->execute($input + ['post' => $navigation]),
+    ];
+    foreach ($denied as $error) {
+        $assert(
+            is_wp_error($error) && 'on_my_behalf_media_parent' === $error->get_error_code(),
+            'Media cannot be attached to a non-editorial record.',
+        );
+    }
+    $assert(
+        $before === get_post($id)->to_array() && $before_ids === $ids,
+        'Denied actions leave attachments unchanged.',
+    );
+    wp_update_post(['ID' => $id, 'post_parent' => $navigation]);
+    $assert(
+        is_wp_error(wp_get_ability('on-my-behalf/get-media')->execute(['id' => $id]))
+            && is_wp_error($update->execute(['id' => $id, 'alt_text' => 'Do not persist'])),
+        'Existing attachments of non-editorial records are outside the ability scope.',
+    );
+    wp_update_post(['ID' => $id, 'post_parent' => $parent]);
     $assert(
         is_wp_error($upload->execute($input + ['url' => 'https://example.invalid/private'])),
         'Remote URL rejected.',
@@ -336,8 +362,10 @@ try {
     foreach ($ids as $id) {
         wp_delete_attachment($id, true);
     }
-    if ($parent) {
-        wp_delete_post($parent, true);
+    foreach ([$parent, $navigation] as $owned_parent) {
+        if ($owned_parent) {
+            wp_delete_post($owned_parent, true);
+        }
     }
     require_once ABSPATH . 'wp-admin/includes/user.php';
     foreach ($users as $id) {

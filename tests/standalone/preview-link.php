@@ -42,6 +42,7 @@ foreach (
         'OAuth/Runtime',
         'OAuth/Store',
         'Utils/UserAccess',
+        'Utils/EditorialContent',
         'Utils/PreviewLinks',
         'Features/DraftPreviews',
     ] as $file
@@ -496,9 +497,9 @@ foreach (['publish', 'pending', 'private', 'trash'] as $status) {
     $assert($open() === null, 'Open requires this content to still be a saved draft.');
 }
 $fixture_post->post_status = 'draft';
-foreach (['hidden', 'attachment', 'revision'] as $type) {
+foreach (['custom', 'hidden', 'attachment', 'revision'] as $type) {
     $fixture_post->post_type = $type;
-    $assert($open() === null, 'Draft sharing does not extend to hidden types, attachments or revisions.');
+    $assert($open() === null, 'An existing signature cannot open a draft of an unsupported type: ' . $type);
 }
 $fixture_post->post_type = 'post';
 

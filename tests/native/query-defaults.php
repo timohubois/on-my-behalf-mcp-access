@@ -107,26 +107,32 @@ try {
         $assert($type instanceof WP_Post_Type, 'Register an owned native fixture type: ' . $kind);
         $types[$kind] = $name;
     }
-    $book = $types['book'];
     $published = $insert([
-        'post_type' => $book,
+        'post_type' => 'page',
         'post_status' => 'publish',
         'post_date' => '2025-01-05 00:00:00',
         'post_password' => 'owned-fixture-password',
     ]);
-    $private = $insert(['post_type' => $book, 'post_status' => 'private', 'post_date' => '2025-01-04 00:00:00']);
-    $draft = $insert(['post_type' => $book, 'post_status' => 'draft', 'post_date' => '2025-01-03 00:00:00']);
-    $olderDraft = $insert(['post_type' => $book, 'post_status' => 'draft', 'post_date' => '2025-01-02 00:00:00']);
+    $private = $insert(['post_type' => 'page', 'post_status' => 'private', 'post_date' => '2025-01-04 00:00:00']);
+    $draft = $insert(['post_type' => 'page', 'post_status' => 'draft', 'post_date' => '2025-01-03 00:00:00']);
+    $olderDraft = $insert(['post_type' => 'page', 'post_status' => 'draft', 'post_date' => '2025-01-02 00:00:00']);
     $unmatched = $insert([
-        'post_type' => $book,
+        'post_type' => 'page',
         'post_status' => 'draft',
         'post_title' => 'Unmatched title',
         'post_date' => '2025-01-06 00:00:00',
     ]);
-    $trash = $insert(['post_type' => $book, 'post_status' => 'trash', 'post_date' => '2025-01-06 00:00:00']);
-    $hidden = $insert(['post_type' => $types['hidden'], 'post_status' => 'publish']);
-    $staff = $insert(['post_type' => $types['staff'], 'post_status' => 'publish']);
-    $front = $insert(['post_type' => 'page', 'post_status' => 'publish']);
+    $trash = $insert(['post_type' => 'page', 'post_status' => 'trash', 'post_date' => '2025-01-06 00:00:00']);
+    $excluded = [];
+    foreach ($types as $type) {
+        $excluded[$type] = $insert(['post_type' => $type, 'post_status' => 'publish']);
+    }
+    $front = $insert([
+        'post_type' => 'page',
+        'post_status' => 'publish',
+        'post_title' => 'Owned front page',
+        'post_date' => '2025-01-07 00:00:00',
+    ]);
     $otherPost = $insert(['post_status' => 'publish', 'post_date' => '2025-01-06 00:00:00']);
     $ownPost = $insert([
         'post_status' => 'draft',
@@ -142,15 +148,15 @@ try {
     foreach ([[], ['s' => $tag], ['front_page' => false]] as $input) {
         $assert(is_wp_error($getPosts->execute($input)), 'The native input schema requires a selector.');
     }
-    foreach ([$types['hidden'], $types['staff'], 'any', $tag] as $type) {
+    foreach ([...array_values($types), 'any', $tag] as $type) {
         $error($getPosts->execute(['post_type' => $type]), 'ability_invalid_permissions');
     }
     add_action('pre_get_posts', $observeQuery);
     try {
-        $ok($getPosts->execute(['post_type' => $book]));
+        $ok($getPosts->execute(['post_type' => 'page']));
         $assert(
             $queries === [[
-                'post_type' => $book,
+                'post_type' => 'page',
                 'post_status' => get_post_stati(['show_in_admin_all_list' => true]),
                 'perm' => 'readable',
                 'ignore_sticky_posts' => true,
@@ -163,7 +169,7 @@ try {
     } finally {
         remove_action('pre_get_posts', $observeQuery);
     }
-    $input = ['post_type' => $book, 's' => $tag];
+    $input = ['post_type' => 'page', 's' => $tag];
     $first = $ok($getPosts->execute($input));
     $assert(
         $first['posts'] === [get_post($published)->to_array(), get_post($private)->to_array()]
@@ -174,10 +180,11 @@ try {
         $postIds($ok($getPosts->execute($input + ['paged' => 2]))) === [$draft, $olderDraft],
         'The next default page includes only matching drafts; not Trash or the nonmatching draft.',
     );
+    $listed = $postIds($ok($getPosts->execute(['post_type' => 'page', 'posts_per_page' => 20])));
     $assert(
-        $postIds($ok($getPosts->execute(['post_type' => $book, 'posts_per_page' => 20])))
-            === [$unmatched, $published, $private, $draft, $olderDraft],
-        'Omitting search returns the other draft as well; default editorial list omits Trash.',
+        array_values(array_intersect($listed, $ids))
+            === [$front, $unmatched, $published, $private, $draft, $olderDraft],
+        'Omitting search includes the other draft and front page; no other owned type or trashed page leaks in.',
     );
     $queries = [];
     add_action('pre_get_posts', $observeQuery);
@@ -185,7 +192,7 @@ try {
         $filtered = $ok($getPosts->execute($input + ['post_status' => 'draft', 'posts_per_page' => 1, 'paged' => 2]));
         $assert(
             $queries === [[
-                'post_type' => $book, 'post_status' => 'draft', 'perm' => 'readable', 'ignore_sticky_posts' => true,
+                'post_type' => 'page', 'post_status' => 'draft', 'perm' => 'readable', 'ignore_sticky_posts' => true,
                 's' => $tag, 'posts_per_page' => 1, 'paged' => 2,
             ]],
             'Explicit selectors reach the real native query unchanged.',
@@ -222,12 +229,12 @@ try {
     $input = ['url' => $url($published)];
     $assert(
         $postIds($ok($getPosts->execute($input))) === [$published]
-            && $postIds($ok($getPosts->execute($input + ['post_type' => $book]))) === [$published],
-        'Native URL identifies an editable custom type, with or without a matching type constraint.',
+            && $postIds($ok($getPosts->execute($input + ['post_type' => 'page']))) === [$published],
+        'Native URL identifies an editable page, with or without a matching type constraint.',
     );
-    $error($getPosts->execute($input + ['post_type' => 'page']), 'on_my_behalf_post_type_mismatch');
-    $assert($postIds($ok($getPosts->execute(['url' => $url($hidden)]))) === [], 'Hide a resolved non-UI record.');
-    $assert($postIds($ok($getPosts->execute(['url' => $url(PHP_INT_MAX)]))) === [], 'An unresolved URL stays empty.');
+    $error($getPosts->execute($input + ['post_type' => 'post']), 'on_my_behalf_post_type_mismatch');
+    $unresolved = $ok($getPosts->execute(['url' => $url(PHP_INT_MAX)]));
+    $assert($postIds($unresolved) === [], 'An unresolved URL stays empty.');
     $error($getPosts->execute(['url' => 'https://elsewhere.invalid/']), 'on_my_behalf_external_url');
     update_option('show_on_front', 'posts');
     $assert($postIds($ok($getPosts->execute(['front_page' => true]))) === [], 'A posts index is not a static page.');
@@ -251,17 +258,30 @@ try {
     $error(GetPosts::execute(['front_page' => true]), 'on_my_behalf_forbidden');
     wp_set_current_user($admin);
     $assert(
-        $postIds($ok($getPosts->execute(['post_type' => $types['staff']]))) === [$staff]
-            && $postIds($ok($getPosts->execute($input))) === [$otherPost],
-        'A native administrator sees the restricted type and the match filtered out for a contributor.',
+        $postIds($ok($getPosts->execute($input))) === [$otherPost],
+        'A native administrator sees the post match filtered out for a contributor.',
     );
+    foreach ($excluded as $type => $target) {
+        $targetUrl = $url($target);
+        $assert(
+            current_user_can('edit_post', $target) && url_to_postid($targetUrl) === $target,
+            'Core allows the administrator to edit the resolved custom record: ' . $type,
+        );
+        $error($getPosts->execute(['post_type' => $type]), 'ability_invalid_permissions');
+        $error($getPosts->execute(['post_type' => $type, 's' => $tag]), 'ability_invalid_permissions');
+        $assert(
+            $ok($getPosts->execute(['url' => $targetUrl])) === $unresolved
+                && $ok($getPosts->execute(['url' => $targetUrl, 'post_type' => 'page'])) === $unresolved,
+            'An unsupported URL reveals neither the custom record nor a type mismatch: ' . $type,
+        );
+    }
 
     foreach (['text/plain', 'image/png', 'text/plain', 'text/plain'] as $index => $mime) {
         $id = wp_insert_attachment([
             'post_status' => 'inherit',
             'post_mime_type' => $mime,
             'post_title' => $index === 3 ? 'Different media title' : $tag,
-            'post_date' => '2025-01-07 00:00:00',
+            'post_date' => sprintf('2025-01-07 00:00:%02d', $index),
         ], false, $front, true);
         $assert(is_int($id) && $id > 0, 'Create an owned attachment record without uploading a file.');
         $attachments[] = $id;

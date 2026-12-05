@@ -32,7 +32,7 @@ final class CreatePost
                         'type' => 'string',
                         'minLength' => 1,
                         'description' => __(
-                            'Native UI-visible content post type name; excludes attachments and ACF definitions.',
+                            'Use post or page. For files, use the media upload ability.',
                             'on-my-behalf-mcp-access',
                         ),
                     ],
@@ -102,7 +102,7 @@ final class CreatePost
     private static function description(): string
     {
         return implode(' ', [
-            __('Create a blog post, page or supported custom post type entry.', 'on-my-behalf-mcp-access'),
+            __('Create a WordPress post or page.', 'on-my-behalf-mcp-access'),
             __('It may go live only if your WordPress account can publish it.', 'on-my-behalf-mcp-access'),
             __('WordPress status rules and permissions determine the saved status.', 'on-my-behalf-mcp-access'),
 
@@ -123,7 +123,6 @@ final class CreatePost
         if (
             !is_user_logged_in()
             || !is_string($name)
-            || 'attachment' === $name
             || !PostWrites::supportsType($name)
         ) {
             return false;

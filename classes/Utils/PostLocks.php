@@ -21,7 +21,9 @@ final class PostLocks
             return false;
         }
         $post = get_post($input['post_id'] ?? 0);
-        return null !== $post && 'revision' !== $post->post_type && current_user_can('edit_post', $post->ID);
+        return null !== $post
+            && (EditorialContent::supportsType($post->post_type) || EditorialContent::supportsAttachment($post))
+            && current_user_can('edit_post', $post->ID);
     }
 
     public static function read(array $input): array|WP_Error

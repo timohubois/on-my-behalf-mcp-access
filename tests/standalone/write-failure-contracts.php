@@ -54,6 +54,7 @@ namespace {
     require $rest . '/endpoints/class-wp-rest-controller.php';
     require $rest . '/endpoints/class-wp-rest-posts-controller.php';
     require $rest . '/endpoints/class-wp-rest-attachments-controller.php';
+    require $root . '/classes/Utils/EditorialContent.php';
     require $root . '/classes/Utils/PostWrites.php';
     require $root . '/classes/Utils/Media.php';
     require $root . '/classes/Abilities/WordPress/TrashPost.php';

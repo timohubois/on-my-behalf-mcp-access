@@ -20,10 +20,7 @@ final class AcfFields
         if (!is_int($post_id) || $post_id < 1) {
             return false;
         }
-        if (null === get_post($post_id)) {
-            return false;
-        }
-        return current_user_can('edit_post', $post_id);
+        return EditorialContent::supportsType(get_post_type($post_id)) && current_user_can('edit_post', $post_id);
     }
 
     public static function getForPost(array $input): array|WP_Error

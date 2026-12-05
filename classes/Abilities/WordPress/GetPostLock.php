@@ -23,7 +23,7 @@ final class GetPostLock
                 'on-my-behalf-mcp-access',
             ) . ' ' .
             __(
-                'Use an editable blog post, page or supported custom post type entry.',
+                'Use an editable WordPress post, page or supported media item.',
                 'on-my-behalf-mcp-access',
             ) . ' ' .
             __(

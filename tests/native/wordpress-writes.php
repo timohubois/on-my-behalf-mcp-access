@@ -312,7 +312,7 @@ try {
         }
     }
 
-    // Native cached records exercise the type boundary without creating definitions or media.
+    // Native cached records exercise the type boundary without creating site configuration records.
     $fixture_id = PHP_INT_MAX - 20;
     $assert(!wp_using_ext_object_cache(), 'Synthetic excluded types require a request-local object cache.');
     foreach (['posts', 'post_meta'] as $group) {
@@ -324,7 +324,8 @@ try {
         'Synthetic excluded-type ID has no native post or metadata.',
     );
     try {
-        $types = ['attachment'];
+        $types = ['attachment', 'wp_navigation', 'wp_block', 'wp_template', 'wp_global_styles'];
+        $baseline_types = count($types);
         if (function_exists('acf_get_internal_post_type_instance')) {
             foreach (get_post_types(['show_ui' => true]) as $name) {
                 if (acf_get_internal_post_type_instance($name)) {
@@ -332,7 +333,7 @@ try {
                 }
             }
             $assert(
-                count($types) > 1,
+                count($types) > $baseline_types,
                 'Loaded ACF supplies its actual UI-visible internal definition registry.',
             );
         }
@@ -345,7 +346,7 @@ try {
             $input = ['post_id' => $fixture_id, 'post_title' => 'Must not save'];
             $assert(
                 !CreatePost::canExecute(['post_type' => $name]) && !UpdatePost::canExecute($input),
-                'Native definitions and media are excluded from generic content permission callbacks.',
+                'Native administrative records and media do not qualify as editable posts or pages.'
             );
             foreach ([CreatePost::execute(['post_type' => $name]), UpdatePost::execute($input)] as $error) {
                 $assert(
@@ -357,16 +358,9 @@ try {
                 is_wp_error(wp_get_ability('on-my-behalf/update-post')->execute($input)),
                 'Registered update ability rejects the excluded native type.',
             );
-            if ('attachment' === $name) {
-                $assert(
-                    PostWrites::canEditPost($input),
-                    'Shared field-save scope still admits editable attachment values.',
-                );
-                continue;
-            }
             $assert(
                 !PostWrites::supportsType($name) && !PostWrites::canDeletePost($input),
-                'The shared native ACF registry guard also excludes definition status/Trash writes.',
+                'The shared content rule also excludes field saves and Trash for non-editorial types.',
             );
         }
     } finally {

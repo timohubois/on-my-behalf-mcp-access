@@ -62,7 +62,7 @@ final class SetPostLock
     {
         return implode(' ', [
             __('Set or refresh your account’s native advisory editing lock.', 'on-my-behalf-mcp-access'),
-            __('Use an editable blog post, page or supported custom post type entry.', 'on-my-behalf-mcp-access'),
+            __('Use an editable WordPress post, page or supported media item.', 'on-my-behalf-mcp-access'),
             __('Does not take over a lock detected for another user.', 'on-my-behalf-mcp-access'),
 
             __('Returns the verified lock timestamp and user ID.', 'on-my-behalf-mcp-access'),

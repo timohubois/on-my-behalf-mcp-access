@@ -32,7 +32,7 @@ final class PreviewLinks
         return $post->post_status === 'draft'
             && $type
             && is_post_type_viewable($type)
-            && !in_array($post->post_type, ['attachment', 'revision'], true);
+            && EditorialContent::supportsType($post->post_type);
     }
 
     public static function canManage(array $input): bool
@@ -106,7 +106,7 @@ final class PreviewLinks
         if (!($post instanceof WP_Post) || !self::supports($post)) {
             return new WP_Error(
                 'on_my_behalf_preview_scope',
-                __('Preview links support saved drafts of viewable content types only.', 'on-my-behalf-mcp-access'),
+                __('Preview links support saved drafts of viewable posts and pages only.', 'on-my-behalf-mcp-access'),
             );
         }
         try {

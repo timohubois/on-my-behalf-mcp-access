@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OnMyBehalf\Abilities\WordPress;
 
+use OnMyBehalf\Utils\EditorialContent;
 use WP_Error;
 use WP_Query;
 
@@ -21,7 +22,7 @@ final class GetPosts
         wp_register_ability('on-my-behalf/get-posts', [
             'label' => __('Find WordPress content', 'on-my-behalf-mcp-access'),
             'description' => __(
-                'Find editable blog posts, pages or supported custom post type entries.',
+                'Find editable WordPress posts and pages.',
                 'on-my-behalf-mcp-access',
             ) . ' ' . __(
                 'Supply post_type for listing or search; a site URL or configured front page identifies its own type.',
@@ -62,7 +63,7 @@ final class GetPosts
                         'type' => 'string',
                         'minLength' => 1,
                         'description' => __(
-                            'Native UI-visible post type name, required for listing/search.',
+                            'Use post or page for listing and search.',
                             'on-my-behalf-mcp-access',
                         ) . ' ' .
                             __(
@@ -149,7 +150,10 @@ final class GetPosts
             return true;
         }
         $type = get_post_type_object($input['post_type'] ?? '');
-        return null !== $type && $type->show_ui && current_user_can($type->cap->edit_posts);
+        return null !== $type
+            && $type->show_ui
+            && EditorialContent::supportsType($type->name)
+            && current_user_can($type->cap->edit_posts);
     }
 
     public static function execute(array $input): array|WP_Error
@@ -207,7 +211,13 @@ final class GetPosts
             if ($post) {
                 $type = get_post_type_object($post->post_type);
             }
-            if (!$post || !$type || !$type->show_ui || !current_user_can('edit_post', $post->ID)) {
+            if (
+                !$post
+                || !$type
+                || !$type->show_ui
+                || !EditorialContent::supportsType($post->post_type)
+                || !current_user_can('edit_post', $post->ID)
+            ) {
                 $result['notes'][] = __(
                     'No editable post was resolved; search by title if this URL is an archive or route.',
                     'on-my-behalf-mcp-access',
@@ -243,7 +253,7 @@ final class GetPosts
             ] + array_intersect_key($input, array_flip(['s', 'posts_per_page', 'paged']));
         $query = new WP_Query($args);
         foreach ($query->posts as $post) {
-            if (!current_user_can('edit_post', $post->ID)) {
+            if (!EditorialContent::supportsType($post->post_type) || !current_user_can('edit_post', $post->ID)) {
                 continue;
             }
             $result['posts'][] = $post->to_array();

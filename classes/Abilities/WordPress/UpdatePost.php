@@ -103,7 +103,7 @@ final class UpdatePost
     private static function description(): string
     {
         return implode(' ', [
-            __('Edit a blog post, page or supported custom post type entry.', 'on-my-behalf-mcp-access'),
+            __('Edit a WordPress post or page.', 'on-my-behalf-mcp-access'),
             __('Publishing requires permission from your WordPress account.', 'on-my-behalf-mcp-access'),
 
             __('Fields you omit are not sent as changes.', 'on-my-behalf-mcp-access'),
@@ -129,9 +129,7 @@ final class UpdatePost
 
     public static function canExecute(array $input): bool
     {
-        // Keep generic attachment post changes in the dedicated media operations,
-        // without narrowing the separate shared ACF field-saving scope.
-        return PostWrites::canEditPost($input) && 'attachment' !== get_post_type($input['post_id']);
+        return PostWrites::canEditPost($input);
     }
 
     public static function execute(array $input): array|WP_Error

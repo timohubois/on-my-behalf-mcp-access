@@ -69,12 +69,15 @@ namespace {
     require $core . '/plugin.php';
     require $core . '/class-wp-error.php';
     require $core . '/formatting.php';
+    require $root . '/classes/Utils/EditorialContent.php';
     require $root . '/classes/Utils/AcfFields.php';
     require $root . '/classes/Abilities/Acf/SaveFields.php';
 
     // phpcs:ignore Squiz.Classes.ValidClassName.NotCamelCaps -- This double uses the original API class name and namespace.
     class WP_Post
     {
+        public string $post_status = 'publish';
+
         // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
         public function to_array(): array
         {

@@ -83,12 +83,7 @@ final class UpdateMedia
 
     public static function canExecute(array $input): bool
     {
-        $id = $input['id'] ?? 0;
-        return is_int($id)
-            && $id > 0
-            && is_user_logged_in()
-            && get_post_type($id) === 'attachment'
-            && current_user_can('edit_post', $id);
+        return GetMedia::canExecute($input);
     }
 
     public static function execute(array $input): array|WP_Error

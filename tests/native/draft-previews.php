@@ -674,12 +674,34 @@ try {
         'show_ui' => false,
         'supports' => ['title', 'editor'],
     ]);
-    $custom = $owned_post('mcp_review_case', 'draft', 'Owned custom preview', 'Owned custom type content');
-    $custom_link = $issue(['post_id' => $custom]);
+    $type_switch = $owned_post('page', 'draft', 'Owned preview type switch', '<p>' . $marker . '</p>');
+    $type_link = $issue(['post_id' => $type_switch]);
     $assert(
-        is_array($custom_link)
-            && 200 === wp_remote_retrieve_response_code($fetch($custom_link['preview_url'])),
-        'Viewable custom type without admin UI renders natively.',
+        is_array($type_link) && 200 === wp_remote_retrieve_response_code($fetch($type_link['preview_url'])),
+        'The draft page has a working share link before changing its type.',
+    );
+    parse_str(wp_parse_url($type_link['preview_url'], PHP_URL_QUERY), $type_params);
+    $type_token = $type_params['on_my_behalf_preview_token'];
+    try {
+        $updated = wp_update_post(['ID' => $type_switch, 'post_type' => 'mcp_review_case'], true);
+        $assert(
+            $updated === $type_switch && 'mcp_review_case' === get_post_type($type_switch)
+                && 'draft' === get_post_status($type_switch) && user_can($approver, 'edit_post', $type_switch),
+            'The same saved draft is now a viewable custom type the approver can still edit.',
+        );
+        $assert($issue(['post_id' => $type_switch]) === null, 'Viewable custom types cannot be shared.');
+        $assert(
+            PreviewLinks::resolve($type_switch, $type_token) === null,
+            'The existing valid signature cannot authorize an unsupported post type.',
+        );
+        $denied($fetch($type_link['preview_url']));
+    } finally {
+        $restored = wp_update_post(['ID' => $type_switch, 'post_type' => 'page'], true);
+        $assert($restored === $type_switch && 'page' === get_post_type($type_switch), 'Restore the owned draft page.');
+    }
+    $assert(
+        200 === wp_remote_retrieve_response_code($fetch($type_link['preview_url'])),
+        'Restoring the supported type restores access through the same link.',
     );
     register_post_type('mcp_review_hidden', ['public' => false, 'show_ui' => true]);
     $hidden = $owned_post('mcp_review_hidden', 'draft', 'Owned hidden type');
@@ -786,7 +808,7 @@ try {
     );
     UserRevocations::revoke($approver->ID, 'one', $grant_id);
     $denied($fetch($term_link['preview_url']));
-    $denied($fetch($custom_link['preview_url']));
+    $denied($fetch($type_link['preview_url']));
 } finally {
     wp_set_current_user($actor);
     if ($role_edited) {

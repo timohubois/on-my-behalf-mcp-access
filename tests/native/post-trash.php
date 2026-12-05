@@ -126,7 +126,7 @@ try {
         }
         $update = wp_get_ability('on-my-behalf/update-post');
         $assert($update instanceof WP_Ability, 'Ordinary content update is registered.');
-        foreach (['post', 'page', 'mcp_trash_test'] as $type) {
+        foreach (['post', 'page'] as $type) {
             $target = $create($type);
             $comment = wp_insert_comment([
                 'comment_post_ID' => $target,
@@ -362,10 +362,24 @@ try {
             }
         }
     }
-    foreach (['attachment', 'revision', 'mcp_trash_hidden'] as $type) {
-        $target = $create($type, 'inherit');
-        foreach ([$trash, $untrash] as $ability) {
-            $assert(is_wp_error($ability->execute(['post_id' => $target])), 'Unsupported type denied.');
+    $operations = [[$trash, TrashPost::class, 'publish'], [$untrash, UntrashPost::class, 'trash']];
+    foreach (['attachment', 'revision', 'mcp_trash_test', 'mcp_trash_hidden'] as $type) {
+        foreach ($operations as [$ability, $direct, $status]) {
+            $target = $create($type, $status);
+            $input = ['post_id' => $target];
+            $before = get_post($target)->to_array();
+            $meta = get_post_meta($target);
+            $result = $ability->execute($input);
+            $assert(
+                is_wp_error($result) && 'ability_invalid_permissions' === $result->get_error_code(),
+                'Native scope rejects unsupported type even for administrators: ' . $type,
+            );
+            $result = $direct::execute($input);
+            $assert(
+                is_wp_error($result) && 'on_my_behalf_forbidden' === $result->get_error_code()
+                    && $before === get_post($target)->to_array() && $meta === get_post_meta($target),
+                'Direct scope denial leaves the post and metadata, including the lock, unchanged: ' . $type,
+            );
         }
     }
     foreach ($ids as $target) {

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OnMyBehalf\Abilities\WordPress;
 
+use OnMyBehalf\Utils\EditorialContent;
 use Throwable;
 use WP_Error;
 use WP_REST_Attachments_Controller;
@@ -71,7 +72,7 @@ final class GetMedia
         if (!is_int($id) || $id < 1 || !is_user_logged_in()) {
             return false;
         }
-        return 'attachment' === get_post_type($id) && current_user_can('edit_post', $id);
+        return EditorialContent::supportsAttachment(get_post($id)) && current_user_can('edit_post', $id);
     }
 
     public static function execute(array $input): array|WP_Error

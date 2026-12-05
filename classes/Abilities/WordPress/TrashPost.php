@@ -24,7 +24,7 @@ final class TrashPost
         wp_register_ability('on-my-behalf/trash-post', [
             'label' => __('Move WordPress content to Trash', 'on-my-behalf-mcp-access'),
             'description' => __(
-                'Move a blog post, page or supported custom post type entry to the WordPress Trash.',
+                'Move a WordPress post or page to Trash.',
                 'on-my-behalf-mcp-access',
             ) . ' ' .
             __('This does not permanently delete the post.', 'on-my-behalf-mcp-access') . ' ' .
