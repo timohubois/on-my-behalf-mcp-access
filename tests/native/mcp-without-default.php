@@ -23,9 +23,13 @@ foreach ($server->get_tools($schema) as $record) {
 }
 $assert(
     in_array('on-my-behalf/get-posts', $toolIds, true)
-        && in_array('on-my-behalf/get-flynt-components', $toolIds, true)
         && array_intersect(McpServer::INFRASTRUCTURE, $toolIds) === [],
-    'Direct native tools remain available without registering absent default helpers.',
+    'Reviewed direct tools remain available without registering absent default helpers.',
+);
+$assert(
+    wp_has_ability('on-my-behalf/get-flynt-components')
+        && !in_array('on-my-behalf/get-flynt-components', $toolIds, true),
+    'The excluded Flynt registry stays natively registered but is not a managed tool.',
 );
 foreach (McpServer::INFRASTRUCTURE as $helper) {
     $assert(!wp_has_ability($helper), 'The disabled default does not register ' . $helper . '.');

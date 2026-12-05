@@ -16,7 +16,7 @@ These are different things. Do not infer a layout name, field key or rendering r
 3. Before preparing a write, inspect the native advisory lock with `on-my-behalf/get-post-lock`. Stop if another user is editing.
 4. Use `on-my-behalf/get-field-definition` or `on-my-behalf/get-layout` for names, keys, instructions, choices and limits. Field definitions are authoritative for that page.
 
-`on-my-behalf/get-flynt-components` describes the theme registry and requires theme-management permission. It is not a page-layout catalogue; access to this guide does not grant registry access.
+Use the page’s applicable ACF field and layout definitions. The theme-wide component registry is not available through this connection.
 
 ## Build a native save payload
 

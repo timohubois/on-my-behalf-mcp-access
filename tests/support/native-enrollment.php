@@ -149,6 +149,7 @@ sort($allIds, SORT_STRING);
 sort($offered, SORT_STRING);
 $assert($allIds === $offered, 'YOLO contains exactly the same ability IDs as the consent checklist.');
 $input['abilities'] = [PreviewLinks::ABILITY];
+$input['approval_name'] = 'Édition Ångström';
 $input['decision'] = 'approve';
 [, $return] = $request($form->getAttribute('action'), $input, 302);
 $assert(str_starts_with($return, $callback . '?'), 'Consent returns only to the client’s registered callback.');
@@ -179,7 +180,11 @@ try {
             $grants[] = $record;
         }
     }
-    $assert(count($grants) === 1 && $grants[0]['abilities'] === [PreviewLinks::ABILITY], 'Exactly one approval saved.');
+    $assert(
+        count($grants) === 1 && $grants[0]['abilities'] === [PreviewLinks::ABILITY]
+            && $grants[0]['label'] === $input['approval_name'],
+        'One exact approval is saved and its non-ASCII label round-trips.',
+    );
 } finally {
     $store->close();
 }

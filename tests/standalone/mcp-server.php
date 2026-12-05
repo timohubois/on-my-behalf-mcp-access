@@ -101,7 +101,7 @@ if (($argv[1] ?? '') === 'legacy') {
 
 class_alias(AdapterProbe::class, 'WP\\MCP\\Core\\McpAdapter');
 
-// Eligibility, native-reader scope, exact application IDs and immutable retired metadata.
+// Use reviewed IDs with fixture metadata to isolate exposure, capability, and saved-approval rules.
 define('ABSPATH', __DIR__ . '/');
 require_once __DIR__ . '/../support/wordpress-source.php';
 $core = wordpressSourceRoot() . '/wp-includes';
@@ -269,19 +269,21 @@ $ability = static fn(string $name, mixed $public = true, mixed $type = 'tool'): 
     ['mcp' => ['public' => $public, 'type' => $type], 'annotations' => ['readonly' => true]],
 );
 $initialResource = mcpTestAbility(
-    'native/resource',
+    'on-my-behalf/flynt-content-guide',
     ['mcp' => ['public' => true, 'type' => 'resource']],
     ['edit_posts'],
 );
 $initialPrompt = mcpTestAbility(
-    'other/prompt',
+    'on-my-behalf/compose-flynt-content',
     ['mcp' => ['public' => true, 'type' => 'prompt']],
     ['edit_posts'],
 );
+$external = $ability('external/public-tool');
+$flyntRegistry = $ability('on-my-behalf/get-flynt-components');
 $state['caps']['edit_posts'] = true;
 $state['catalog'] = [
     mcpTestAbility(
-        'native/read',
+        'on-my-behalf/get-posts',
         ['mcp' => ['public' => true]],
         ['edit_posts'],
         [
@@ -291,30 +293,39 @@ $state['catalog'] = [
     ),
     $initialResource,
     $initialPrompt,
-    mcpTestAbility('native/default', ['mcp' => ['public' => true]]),
-    mcpTestAbility('native/inherited', ['public' => true]),
-    $ability('native/private', false),
-    $ability('native/truthy', 1),
-    $ability('native/invalid-type', true, 'command'),
-    $ability('native/nested-type', true, []),
-    mcpTestAbility('native/malformed', ['mcp' => 'invalid']),
-    mcpTestAbility('native/missing'),
+    mcpTestAbility('on-my-behalf/get-media', ['mcp' => ['public' => true]]),
+    mcpTestAbility('on-my-behalf/search-media', ['public' => true]),
+    $ability('on-my-behalf/get-field-definition', false),
+    $ability('on-my-behalf/get-field', 1),
+    $ability('on-my-behalf/get-layout', true, 'command'),
+    $ability('on-my-behalf/save-acf-fields', true, []),
+    mcpTestAbility('on-my-behalf/edit-flynt-content', ['mcp' => 'invalid']),
+    mcpTestAbility('on-my-behalf/trash-post'),
     $ability('mcp-adapter/discover-abilities'),
+    $external,
+    $flyntRegistry,
 ];
 $expected = [
-    'native/read',
-    'native/resource',
-    'other/prompt',
-    'native/default',
-    'native/inherited',
-    'native/truthy',
+    'on-my-behalf/get-posts',
+    'on-my-behalf/flynt-content-guide',
+    'on-my-behalf/compose-flynt-content',
+    'on-my-behalf/get-media',
+    'on-my-behalf/search-media',
+    'on-my-behalf/get-field',
+    $external->get_name(),
 ];
 $assert(
-    array_keys(AbilityAccess::catalog()) === $expected,
-    'Catalog delegates effective public exposure to the adapter and excludes infrastructure.',
+    array_keys(AbilityAccess::catalog()) === $expected
+        && AbilityAccess::catalog()[$external->get_name()] === $external,
+    'Native provider exposure preserves valid types and the original third-party ability.',
 );
 $assert(
-    AbilityAccess::catalog()['native/read'] === $state['catalog'][0],
+    AdapterExposure::is_public($flyntRegistry)
+        && AbilityAccess::allowedAbilities(7, [$flyntRegistry->get_name()]) === [],
+    'The theme-wide registry stays outside the managed catalog.',
+);
+$assert(
+    AbilityAccess::catalog()['on-my-behalf/get-posts'] === $state['catalog'][0],
     'Catalog preserves original native object identity.',
 );
 $writes = $state['writes'];
@@ -344,101 +355,109 @@ $assert(
 );
 $state['caps']['edit_posts'] = true;
 $assert(
-    AbilityAccess::allowedAbilities(7, ['native/read']) === ['native/read'],
+    AbilityAccess::allowedAbilities(7, ['on-my-behalf/get-posts']) === ['on-my-behalf/get-posts'],
     'New grant selection restricts the catalog.',
 );
-$assert(!AbilityAccess::allows(7, 'native/private'), 'No old option can expose a non-public action.');
+$assert(
+    !AbilityAccess::allows(7, 'on-my-behalf/get-field-definition'),
+    'No old option can expose a non-public action.',
+);
 $state['enabled'] = true;
 $state['meta'][7]['_on_my_behalf_access_1'] = [
     'enabled' => true,
-    'abilities' => ['native/read', 'other/prompt'],
+    'abilities' => ['on-my-behalf/get-posts', 'on-my-behalf/compose-flynt-content'],
 ];
 $before = $state['meta'];
 $assert(AbilityAccess::allowedAbilities(7) === $expected, 'Old account opt-in is not an authority ceiling.');
 $assert(
-    !AbilityAccess::allows(7, 'native/resource', ['native/read']),
+    !AbilityAccess::allows(7, 'on-my-behalf/flynt-content-guide', ['on-my-behalf/get-posts']),
     'Old opt-in cannot widen a current app selection.',
 );
 $assert(
-    AbilityAccess::allowedAbilities(7, ['other/prompt', 'native/resource']) === [
-        'native/resource',
-        'other/prompt',
+    AbilityAccess::allowedAbilities(7, ['on-my-behalf/compose-flynt-content', 'on-my-behalf/flynt-content-guide']) === [
+        'on-my-behalf/flynt-content-guide',
+        'on-my-behalf/compose-flynt-content',
     ],
     'New grants are not restricted by a leftover ceiling.',
 );
 $state['enabled'] = false;
 $assert(
-    !AbilityAccess::allows(7, 'native/private'),
+    !AbilityAccess::allows(7, 'on-my-behalf/get-field-definition'),
     'The retired global option never grants provider authority.',
 );
 $assert(
-    AbilityAccess::allows(7, 'native/resource'),
+    AbilityAccess::allows(7, 'on-my-behalf/flynt-content-guide'),
     'The retired global boolean does not restrict new approvals.',
 );
 $state['enabled'] = true;
 $state['ready'] = false;
 $assert(
-    AbilityAccess::allows(7, 'native/read'),
+    AbilityAccess::allows(7, 'on-my-behalf/get-posts'),
     'Catalog calculation is independent of setup; entry points enforce readiness.',
 );
 $state['ready'] = true;
-$assert(!AbilityAccess::allows(7, 'native/read', []), 'Empty selection denies every action.');
-$assert(!AbilityAccess::allows(7, 'native/READ'), 'Names are exact native IDs.');
+$assert(!AbilityAccess::allows(7, 'on-my-behalf/get-posts', []), 'Empty selection denies every action.');
+$assert(!AbilityAccess::allows(7, 'on-my-behalf/GET-POSTS'), 'Names are exact native IDs.');
 foreach (
-    [[true, 0, ['native/read']], ['key' => 'native/read'], ['native/read', 'native/read'], ['']] as $invalid
+    [
+        [true, 0, ['on-my-behalf/get-posts']],
+        ['key' => 'on-my-behalf/get-posts'],
+        ['on-my-behalf/get-posts', 'on-my-behalf/get-posts'],
+        [''],
+    ] as $invalid
 ) {
     $assert(
         AbilityAccess::allowedAbilities(7, $invalid) === [],
         'Malformed connection selection fails closed.',
     );
 }
-$state['catalog'][] = $ability('native/new');
+$state['catalog'][] = $ability('on-my-behalf/update-post');
 $assert(
-    AbilityAccess::allows(7, 'native/new'),
-    'A newly exposed action is eligible for fresh self-service consent.',
+    AbilityAccess::allows(7, 'on-my-behalf/update-post'),
+    'A newly registered reviewed action is eligible for fresh self-service consent.',
 );
 $assert(
-    !AbilityAccess::allows(7, 'native/new', ['native/read']),
+    !AbilityAccess::allows(7, 'on-my-behalf/update-post', ['on-my-behalf/get-posts']),
     'A newly exposed action never appears in an existing approval by itself.',
 );
 $assert(
-    !AbilityAccess::allows(7, 'native/new', []),
+    !AbilityAccess::allows(7, 'on-my-behalf/update-post', []),
     'An empty approval does not gain newly registered actions.',
 );
 $savedCatalog = $state['catalog'];
 unset($state['catalog'][0]);
-$assert(!AbilityAccess::allows(7, 'native/read'), 'Removed provider action is denied immediately.');
+$assert(!AbilityAccess::allows(7, 'on-my-behalf/get-posts'), 'Removed provider action is denied immediately.');
 $state['catalog'] = $savedCatalog;
 $state['blog'] = 2;
 $assert(
-    !AbilityAccess::allows(7, 'native/read', []),
+    !AbilityAccess::allows(7, 'on-my-behalf/get-posts', []),
     'Changing site context does not create approval authority.',
 );
 $assert(
-    AbilityAccess::allowedAbilities(7) === array_merge($expected, ['native/new']),
+    AbilityAccess::allowedAbilities(7) === array_merge($expected, ['on-my-behalf/update-post']),
     'New consent does not inherit a site-scoped ceiling.',
 );
 $state['blog'] = 1;
 $state['meta'][7]['_on_my_behalf_access_1']['enabled'] = false;
 $assert(
-    !AbilityAccess::allows(7, 'native/resource', ['native/read']),
+    !AbilityAccess::allows(7, 'on-my-behalf/flynt-content-guide', ['on-my-behalf/get-posts']),
     'Old account state cannot widen the supplied approval.',
 );
 $assert(
-    AbilityAccess::allowedAbilities(7, ['native/read']) === ['native/read'],
+    AbilityAccess::allowedAbilities(7, ['on-my-behalf/get-posts']) === ['on-my-behalf/get-posts'],
     'New approvals ignore old account-disabled state.',
 );
 foreach (
     [
-        ['enabled' => '1', 'abilities' => ['native/read']],
+        ['enabled' => '1', 'abilities' => ['on-my-behalf/get-posts']],
         ['enabled' => true, 'abilities' => [true]],
-        ['enabled' => true, 'abilities' => 'native/read'],
-        ['enabled' => true, 'abilities' => ['x' => 'native/read']],
+        ['enabled' => true, 'abilities' => 'on-my-behalf/get-posts'],
+        ['enabled' => true, 'abilities' => ['x' => 'on-my-behalf/get-posts']],
     ] as $malformed
 ) {
     $state['meta'][7]['_on_my_behalf_access_1'] = $malformed;
     $assert(
-        AbilityAccess::allowedAbilities(7, ['native/read']) === ['native/read'],
+        AbilityAccess::allowedAbilities(7, ['on-my-behalf/get-posts']) === ['on-my-behalf/get-posts'],
         'Malformed retired metadata is ignored rather than interpreted or repaired.',
     );
 }
@@ -633,7 +652,7 @@ $state['enabled'] = true;
 $actor = 7;
 $state['meta'][7]['_on_my_behalf_access_1'] = [
     'enabled' => true,
-    'abilities' => ['native/read', 'native/resource', 'other/prompt'],
+    'abilities' => ['on-my-behalf/get-posts', 'on-my-behalf/flynt-content-guide', 'on-my-behalf/compose-flynt-content'],
 ];
 $feature = new AccessManagement();
 $native = $state['catalog'][0];
@@ -645,7 +664,7 @@ $connection = [
     'user_id' => 7,
     'client_id' => 'client-1',
     'resource' => OAuthContext::resource(),
-    'abilities' => ['native/read', 'native/resource', 'other/prompt'],
+    'abilities' => ['on-my-behalf/get-posts', 'on-my-behalf/flynt-content-guide', 'on-my-behalf/compose-flynt-content'],
     'policy' => 'self-service',
     'expires' => 0,
     'revoked' => false,
@@ -655,16 +674,16 @@ OAuthContext::$connection = $connection;
 $ordinary = mcpTestRequest('/wp/v2/posts');
 
 $assert(
-    $feature->permission(true, 'native/private', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
     'Ordinary CLI work is not restricted.',
 );
 $assert(
-    $feature->beforeAbility($sentinel, 'native/private', [], $native) === $sentinel,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) === $sentinel,
     'Ordinary pre-execution remains unchanged.',
 );
 $feature->beginRequest(null, [], $ordinary);
 $assert(
-    $feature->permission(true, 'native/private', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
     'Unrelated REST work is not restricted.',
 );
 $feature->endRequest(null, [], $ordinary);
@@ -674,7 +693,7 @@ foreach (['/on-my-behalf/v1/MCP', '/On-My-BeHaLf/V1/mCp'] as $mixedRoute) {
         $feature->beginRequest(null, [], $mixed) === null,
         'Case-variant route enters the same managed context.',
     );
-    $mixedRecords = [['name' => 'native/read'], ['name' => 'native/private']];
+    $mixedRecords = [['name' => 'on-my-behalf/get-posts'], ['name' => 'on-my-behalf/get-field-definition']];
     $mixedResult = $feature->abilityResult(
         ['abilities' => $mixedRecords],
         'mcp-adapter/discover-abilities',
@@ -686,46 +705,46 @@ foreach (['/on-my-behalf/v1/MCP', '/On-My-BeHaLf/V1/mCp'] as $mixedRoute) {
         'Case-variant discovery cannot leak unapproved records.',
     );
     $assert(
-        $feature->beforeAbility($sentinel, 'native/read', [], $native) === $sentinel,
+        $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) === $sentinel,
         'Approved outer ability may enter on a case-variant route.',
     );
     $assert(
-        $feature->beforeAbility($sentinel, 'native/private', [], $native) instanceof WP_Error,
+        $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
         'A nested unapproved ability remains denied on the same case-variant route.',
     );
     $assert(
-        $feature->permission(true, 'native/private', [], $native) instanceof WP_Error,
+        $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
         'Case-variant route keeps native permission restrictions active.',
     );
     $feature->endRequest(null, [], $mixed);
     $assert(
-        $feature->beforeAbility($sentinel, 'native/private', [], $native) === $sentinel,
+        $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) === $sentinel,
         'Case-variant context is cleared on completion.',
     );
 }
 $assert($feature->beginRequest(null, [], $request) === null, 'Current OAuth-authenticated user enters MCP.');
 $assert(
-    $feature->beforeAbility($sentinel, 'native/read', [], $native) === $sentinel,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) === $sentinel,
     'Native execution sentinel is preserved for allowed operations.',
 );
 $assert(
-    $feature->beforeAbility($sentinel, 'native/private', [], $native) instanceof WP_Error,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
     'Unapproved execution is denied before callbacks.',
 );
 $assert(
-    $feature->permission(true, 'native/read', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) === true,
     'Approved ability remains native authorized.',
 );
 $assert(
-    $feature->permission(false, 'native/read', [], $native) === false,
+    $feature->permission(false, 'on-my-behalf/get-posts', [], $native) === false,
     'An allowlist cannot override native false.',
 );
 $assert(
-    $feature->permission($nativeError, 'native/read', [], $native) === $nativeError,
+    $feature->permission($nativeError, 'on-my-behalf/get-posts', [], $native) === $nativeError,
     'An allowlist preserves native WP_Error.',
 );
 $assert(
-    $feature->permission(true, 'native/private', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
     'Unapproved ability is denied.',
 );
 $assert(
@@ -734,10 +753,10 @@ $assert(
 );
 foreach (['mcp-adapter/get-ability-info', 'mcp-adapter/execute-ability'] as $infrastructure) {
     $assert(
-        $feature->permission(true, $infrastructure, ['ability_name' => 'native/read'], $native) === true,
+        $feature->permission(true, $infrastructure, ['ability_name' => 'on-my-behalf/get-posts'], $native) === true,
         'Infrastructure allows an approved target.',
     );
-    foreach (['native/private', 'mcp-adapter/execute-ability', null, [], 7] as $target) {
+    foreach (['on-my-behalf/get-field-definition', 'mcp-adapter/execute-ability', null, [], 7] as $target) {
         $assert(
             $feature->permission(true, $infrastructure, ['ability_name' => $target], $native) instanceof
                 WP_Error,
@@ -746,9 +765,9 @@ foreach (['mcp-adapter/get-ability-info', 'mcp-adapter/execute-ability'] as $inf
     }
 }
 $records = [
-    ['name' => 'native/read', 'extra' => 'unchanged'],
-    ['name' => 'native/private'],
-    ['name' => 'other/prompt'],
+    ['name' => 'on-my-behalf/get-posts', 'extra' => 'unchanged'],
+    ['name' => 'on-my-behalf/get-field-definition'],
+    ['name' => 'on-my-behalf/compose-flynt-content'],
 ];
 $result = $feature->abilityResult(
     ['abilities' => $records, 'native' => 'preserved'],
@@ -765,14 +784,14 @@ $assert(
     'Discovery error is not reshaped.',
 );
 
-$connection = array_replace($fullConnection, ['abilities' => ['native/read']]);
+$connection = array_replace($fullConnection, ['abilities' => ['on-my-behalf/get-posts']]);
 OAuthContext::$connection = $connection;
 $assert(
-    $feature->permission(true, 'native/read', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) === true,
     'Connection approves its selected ability.',
 );
 $assert(
-    $feature->permission(true, 'other/prompt', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/compose-flynt-content', [], $native) instanceof WP_Error,
     'Connection restricts access to explicit app actions.',
 );
 foreach (
@@ -781,18 +800,18 @@ foreach (
         ['resource' => 'https://other.invalid'],
         ['id' => ''],
         ['client_id' => ''],
-        ['abilities' => ['bad' => 'native/read']],
+        ['abilities' => ['bad' => 'on-my-behalf/get-posts']],
         ['abilities' => [true]],
         ['policy' => null],
         ['policy' => 'old'],
         ['expires' => time() + 60],
         ['revoked' => true],
-        ['abilities' => ['native/read', 'native/read']],
+        ['abilities' => ['on-my-behalf/get-posts', 'on-my-behalf/get-posts']],
     ] as $invalid
 ) {
     OAuthContext::$connection = array_replace($connection, $invalid);
     $assert(
-        $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+        $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
         'Invalid connection context fails closed.',
     );
     $assert(
@@ -821,7 +840,7 @@ foreach ([null, 'Basic application-password', 'Bearer test'] as $header) {
         'Cookies, Application Passwords and an unverified bearer cannot use old account opt-in.',
     );
     $assert(
-        $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+        $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
         'Denied HTTP authentication cannot fall through to account-wide authority.',
     );
     $feature->endRequest(null, [], $request);
@@ -830,12 +849,12 @@ OAuthContext::$connection = $fullConnection;
 
 $names = ['allowed-tool', 'blocked-tool', 'native-direct', 'infra', 'allowed-resource', 'allowed-prompt'];
 $server = new AdapterServer([
-    'allowed-tool' => new Component('native/read'),
-    'blocked-tool' => new Component('native/private'),
+    'allowed-tool' => new Component('on-my-behalf/get-posts'),
+    'blocked-tool' => new Component('on-my-behalf/get-field-definition'),
     'native-direct' => new Component(null),
     'infra' => new Component('mcp-adapter/execute-ability'),
-    'allowed-resource' => new Component('native/resource'),
-    'allowed-prompt' => new Component('other/prompt'),
+    'allowed-resource' => new Component('on-my-behalf/flynt-content-guide'),
+    'allowed-prompt' => new Component('on-my-behalf/compose-flynt-content'),
 ]);
 $list = array_map(static fn(string $name): ProtocolRecord => new ProtocolRecord($name), $names);
 $toolList = array_slice($list, 0, 4);
@@ -867,13 +886,75 @@ $assert(
 );
 $assert(
     $feature->beforeTool(
-        ['ability_name' => 'native/private'],
+        ['ability_name' => 'on-my-behalf/get-field-definition'],
         'infra',
         $server->components['infra'],
         $server,
     ) instanceof WP_Error,
     'Generic execution pre-hook independently rejects ungranted targets.',
 );
+
+$externalId = $external->get_name();
+$externalRecord = new ProtocolRecord('external-tool');
+$externalComponent = new Component($externalId);
+$externalServer = new AdapterServer($server->components + ['external-tool' => $externalComponent]);
+$externalTarget = ['ability_name' => $externalId];
+$assert(
+    $feature->tools([$externalRecord], $externalServer) === []
+        && $feature->beforeTool([], 'external-tool', $externalComponent, $externalServer) instanceof WP_Error
+        && $feature->permission(true, 'mcp-adapter/execute-ability', $externalTarget, $native) instanceof WP_Error,
+    'Being MCP-public is not app approval for a third-party tool.',
+);
+OAuthContext::$connection = array_replace($fullConnection, ['abilities' => [$externalId]]);
+$assert(
+    $feature->tools([$externalRecord], $externalServer) === [$externalRecord]
+        && $feature->beforeTool([], 'external-tool', $externalComponent, $externalServer) === []
+        && $feature->permission(true, 'mcp-adapter/execute-ability', $externalTarget, $native) === true
+        && $feature->permission(false, $externalId, [], $external) === false,
+    'Exact approval admits the original provider tool but preserves native denial.',
+);
+
+// Simulate a warm server retaining a component after it is no longer offered.
+$privateExternal = $ability($externalId, false);
+$originalCatalog = $state['catalog'];
+$state['catalog'] = array_map(
+    static fn(WP_Ability $entry): WP_Ability => $entry === $external ? $privateExternal : $entry,
+    $originalCatalog,
+);
+foreach ([$privateExternal, $flyntRegistry] as $outside) {
+    $id = $outside->get_name();
+    OAuthContext::$connection = array_replace($fullConnection, ['abilities' => ['on-my-behalf/get-posts', $id]]);
+    $outsideRecord = new ProtocolRecord('unreviewed-tool');
+    $outsideComponent = new Component($id);
+    $warmServer = new AdapterServer($server->components + ['unreviewed-tool' => $outsideComponent]);
+    $assert(
+        $feature->tools([$list[0], $outsideRecord], $warmServer) === [$list[0]]
+            && $feature->abilityResult(
+                ['abilities' => [$records[0], ['name' => $id]]],
+                'mcp-adapter/discover-abilities',
+                [],
+                $native,
+            ) === ['abilities' => [$records[0]]],
+        'A preexisting approval cannot discover a tool no longer offered: ' . $id,
+    );
+    $assert(
+        $feature->beforeTool([], 'unreviewed-tool', $outsideComponent, $warmServer) instanceof WP_Error
+            && $feature->beforeAbility($sentinel, $id, [], $outside) instanceof WP_Error
+            && $feature->permission(true, $id, [], $outside) instanceof WP_Error,
+        'Direct dispatch denies a tool no longer offered even with a stored selection: ' . $id,
+    );
+    $target = ['ability_name' => $id];
+    foreach (['mcp-adapter/get-ability-info', 'mcp-adapter/execute-ability'] as $helper) {
+        $assert(
+            $feature->beforeTool($target, $helper, new Component($helper), $warmServer) instanceof WP_Error
+                && $feature->beforeAbility($sentinel, $helper, $target, $native) instanceof WP_Error
+                && $feature->permission(true, $helper, $target, $native) instanceof WP_Error,
+            'A stored selection cannot let ' . $helper . ' target an unavailable ability: ' . $id,
+        );
+    }
+}
+$state['catalog'] = $originalCatalog;
+OAuthContext::$connection = $fullConnection;
 $assert(
     $feature->beforeResource([], 'allowed-resource', $server->components['allowed-resource'], $server) === [],
     'Approved resource proceeds.',
@@ -910,18 +991,18 @@ $assert(
     $feature->permission(
         true,
         'mcp-adapter/get-ability-info',
-        ['ability_name' => 'native/read'],
+        ['ability_name' => 'on-my-behalf/get-posts'],
         $native,
     ) instanceof WP_Error,
     'Generic details cannot reveal an approved but statically hidden target.',
 );
 $assert(
-    $feature->permission(true, 'mcp-adapter/execute-ability', ['ability_name' => 'native/read'], $native) ===
+    $feature->permission(true, 'mcp-adapter/execute-ability', ['ability_name' => 'on-my-behalf/get-posts'], $native) ===
         true,
     'Generic execute leaves a native final approval authoritative for a statically hidden target.',
 );
 $assert(
-    $feature->permission(true, 'native/read', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) === true,
     'An approved exact-name call keeps the native final permission result after demotion.',
 );
 $assert(
@@ -935,13 +1016,13 @@ $assert(
     'Static discovery adds no execution veto for resources and prompts.',
 );
 $assert(
-    $feature->permission($nativeError, 'native/read', [], $native) === $nativeError,
+    $feature->permission($nativeError, 'on-my-behalf/get-posts', [], $native) === $nativeError,
     'Native final denial remains authoritative for an approved exact-name call.',
 );
 $assert(
-    AbilityAccess::catalog()['native/read'] === $native
+    AbilityAccess::catalog()['on-my-behalf/get-posts'] === $native
         && AbilityAccess::allowedAbilities(7, $connection['abilities']) === []
-        && $connection['abilities'] === ['native/read'],
+        && $connection['abilities'] === ['on-my-behalf/get-posts'],
     'Demotion removes the ability from new selections without changing the saved grant or provider object.',
 );
 $state['caps']['edit_posts'] = true;
@@ -950,15 +1031,15 @@ $assert(
         && $feature->permission(
             true,
             'mcp-adapter/get-ability-info',
-            ['ability_name' => 'native/read'],
+            ['ability_name' => 'on-my-behalf/get-posts'],
             $native,
         ) === true,
     'Capability restoration updates the warm server without a grant change.',
 );
-$state['catalog'][0] = $ability('native/read', false);
+$state['catalog'][0] = $ability('on-my-behalf/get-posts', false);
 $assert(
     $feature->tools($toolList, $server) === [$list[3]]
-        && $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+        && $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'A live exposure withdrawal beats an exact grant and native approval.',
 );
 $state['catalog'][0] = $native;
@@ -966,7 +1047,7 @@ OAuthContext::$current = false;
 $staticQueries = $state['static_queries'];
 $assert(
     $feature->tools($toolList, $server) === []
-        && $feature->beforeAbility($sentinel, 'native/read', [], $native) instanceof WP_Error,
+        && $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'An invalidated live connection cannot reuse a request-local grant or use infrastructure.',
 );
 $assert(
@@ -981,7 +1062,7 @@ $assert(
 );
 $state['available'] = '1';
 $assert(
-    $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Non-boolean availability does not grant access.',
 );
 $state['available'] = true;
@@ -1003,7 +1084,7 @@ $assert(
         WP_Error,
     'Hidden prompt cannot be fetched directly.',
 );
-$state['meta'][7]['_on_my_behalf_access_1'] = ['enabled' => false, 'abilities' => ['native/read']];
+$state['meta'][7]['_on_my_behalf_access_1'] = ['enabled' => false, 'abilities' => ['on-my-behalf/get-posts']];
 OAuthContext::$connection = $connection;
 $assert(
     $feature->tools($toolList, $server) === [$list[0], $list[3]],
@@ -1014,16 +1095,16 @@ $assert(
     'Current app approval may use discovery without account opt-in.',
 );
 $assert(
-    $feature->permission(true, 'native/read', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) === true,
     'Self-service bearer ignores old account disablement.',
 );
 $assert(
-    $feature->permission(true, 'native/resource', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/flynt-content-guide', [], $native) instanceof WP_Error,
     'Self-service still requires selected actions.',
 );
 $state['enabled'] = false;
 $assert(
-    $feature->permission(true, 'native/read', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) === true,
     'Old saved-off global state is not the self-service switch.',
 );
 $unmarked = $connection;
@@ -1032,14 +1113,15 @@ $unmarked['expires'] = time() + 3600;
 OAuthContext::$connection = $unmarked;
 $state['meta'][7]['_on_my_behalf_access_1']['enabled'] = true;
 $assert(
-    $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Unmarked bearer is rejected even when old account opt-in exists.',
 );
 $state['enabled'] = true;
-$state['meta'][7]['_on_my_behalf_access_1']['abilities'] = ['native/read'];
+$state['meta'][7]['_on_my_behalf_access_1']['abilities'] = ['on-my-behalf/get-posts'];
 $assert(
-    $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
-    'Old global/account policy cannot restore an unsupported approval.',
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error
+        && $feature->tools($toolList, $server) === [],
+    'Old global/account policy cannot restore execution or discovery for an unsupported approval.',
 );
 OAuthContext::$connection = $connection;
 $state['caps']['read'] = false;
@@ -1059,7 +1141,7 @@ $actor = 7;
 $feature->endRequest(null, [], $request);
 OAuthContext::$connection = null;
 $assert(
-    $feature->permission(true, 'native/private', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
     'HTTP context ends without leaking into normal execution.',
 );
 $preview = mcpTestAbility(PreviewLinks::ABILITY, ['mcp' => ['public' => true]]);
@@ -1090,24 +1172,24 @@ $assert(
     'Ready STDIO without an explicit --user denies even with a populated current user and YAML user.',
 );
 $assert(
-    $feature->beforeAbility($sentinel, 'native/read', [], $native) instanceof WP_Error,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Missing native command-line user cannot reach execution.',
 );
 WP_CLI::$runtimeConfig = ['user' => '8'];
 $state['users'][8] = new StandaloneUser(8);
 $assert(
-    $feature->beforeAbility($sentinel, 'native/read', [], $native) instanceof WP_Error,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'A different resolved current user cannot act as the --user subject.',
 );
 WP_CLI::$runtimeConfig = ['user' => '7'];
 $state['caps']['read'] = false;
 $assert(
-    $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'STDIO serve requires native read capability.',
 );
 $state['caps']['read'] = true;
 $assert(
-    $feature->permission(true, 'native/read', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) === true,
     'STDIO native reader needs no old user ceiling.',
 );
 $assert(
@@ -1123,12 +1205,12 @@ $assert(end($state['cli_selectors']) === '7', 'The raw --user selector is passed
 $state['available'] = false;
 $assert(
     $feature->tools($toolList, $server) === []
-        && $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+        && $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'The native availability extension also withdraws local access.',
 );
 $state['available'] = true;
 $assert(
-    $feature->permission(true, 'native/private', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
     'STDIO cannot bypass provider exposure.',
 );
 // Match official first-server selection, including nested native ability calls.
@@ -1150,21 +1232,21 @@ foreach (
     AdapterProbe::$registered = $registered;
     WP_CLI::$assocArgs = $selected;
     $assert(
-        $feature->beforeAbility($sentinel, 'native/read', [], $native) === $sentinel,
+        $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) === $sentinel,
         'Selected server preserves approved outer native ability.',
     );
-    $nested = $feature->beforeAbility($sentinel, 'native/private', [], $native);
+    $nested = $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native);
     $assert(
         $managed ? $nested instanceof WP_Error : $nested === $sentinel,
         'Only selected On My Behalf – MCP Access restricts nested ability execution.',
     );
-    $permission = $feature->permission(true, 'native/private', [], $native);
+    $permission = $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native);
     $assert(
         $managed ? $permission instanceof WP_Error : $permission === true,
         'Explicit and omitted CLI selection match official server order.',
     );
     $assert(
-        $feature->permission(false, 'native/read', [], $native) === false,
+        $feature->permission(false, 'on-my-behalf/get-posts', [], $native) === false,
         'Native permission denial survives every selected server.',
     );
 }
@@ -1175,7 +1257,7 @@ $assert(
     'Official default route never enters On My Behalf – MCP Access context.',
 );
 $assert(
-    $feature->beforeAbility($sentinel, 'native/private', [], $native) === $sentinel,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) === $sentinel,
     'Default HTTP route preserves native execution.',
 );
 $feature->endRequest(null, [], $defaultRequest);
@@ -1211,22 +1293,22 @@ $assert(
     'Missing exact OAuth readiness never enables an HTTP fallback.',
 );
 $assert(
-    $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'HTTP remains fail closed when setup is unavailable.',
 );
 $feature->endRequest(null, [], $request);
 $assert(
-    $feature->permission(true, 'native/private', [], $native) === true,
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
     'Feature disabled leaves existing native behavior intact.',
 );
 WP_CLI::$arguments = ['mcp-adapter', 'serve'];
 WP_CLI::$assocArgs = ['server' => 'on-my-behalf'];
 $assert(
-    $feature->beforeAbility($sentinel, 'native/read', [], $native) instanceof WP_Error,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Unready managed STDIO cannot fall through to native execution.',
 );
 $assert(
-    $feature->permission(true, 'native/read', [], $native) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Unready managed STDIO cannot fall through to native permission.',
 );
 $assert(
@@ -1257,13 +1339,13 @@ $assert(
 WP_CLI::$assocArgs = [];
 AdapterProbe::$registered = ['on-my-behalf' => true];
 $assert(
-    $feature->beforeAbility($sentinel, 'native/read', [], $native) instanceof WP_Error,
+    $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'The implicitly selected managed server also fails closed when unready.',
 );
 WP_CLI::$assocArgs = ['server' => 'mcp-adapter-default-server'];
 $reads = $state['readiness_reads'];
 $assert(
-    $feature->permission(true, 'native/private', [], $native) === true
+    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true
         && $feature->tools($list, $defaultServer) === $list,
     'The unrelated unready STDIO server retains native execution and records.',
 );
@@ -1307,7 +1389,7 @@ $assert(
 );
 
 $state['catalog'][] = mcpTestAbility(
-    'native/wrapped',
+    'on-my-behalf/create-post',
     ['public' => true],
     [],
     [
@@ -1315,7 +1397,7 @@ $state['catalog'][] = mcpTestAbility(
         'items' => ['type' => 'object'],
     ],
 );
-$wrapped = new Component('native/wrapped', [
+$wrapped = new Component('on-my-behalf/create-post', [
     'output_schema_transformed' => true,
     'output_schema_wrapper' => 'items',
 ]);
@@ -1329,7 +1411,7 @@ $assert(
     'A declared empty list survives inside its official wrapper.',
 );
 $infra = $server->components['infra'];
-$args = ['ability_name' => 'native/read'];
+$args = ['ability_name' => 'on-my-behalf/get-posts'];
 $output = $feature->toolResult(['success' => true, 'data' => []], $args, 'infra', $infra, $server);
 $assert(
     wp_json_encode($output) === '{"success":true,"data":{}}',

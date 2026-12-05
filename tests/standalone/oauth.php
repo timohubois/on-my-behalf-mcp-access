@@ -69,6 +69,10 @@ define('DB_HOST', 'mock-only');
 define('ON_MY_BEHALF_OAUTH_KEY_DIR', $directory . '/nonexistent-retired-key-directory');
 define('HOUR_IN_SECONDS', 3600);
 define('DAY_IN_SECONDS', 86400);
+const OAUTH_READ = 'on-my-behalf/get-posts';
+const OAUTH_WRITE = 'on-my-behalf/update-post';
+const OAUTH_OFFPAGE = 'on-my-behalf/get-media';
+const OAUTH_RESTRICTED = 'on-my-behalf/get-layout';
 function wp_salt($scheme)
 {
     return 'standalone-test-salt-not-a-site-credential';
@@ -2036,15 +2040,16 @@ try {
 
     // Application-bound self-service action API: no keys, provisioning, account writes or full-list replacement.
     $GLOBALS['abilities'] = [
-        oauthTestAbility('test/read'),
-        oauthTestAbility('test/write'),
-        oauthTestAbility('test/offpage'),
+        oauthTestAbility(OAUTH_READ),
+        oauthTestAbility(OAUTH_WRITE),
+        oauthTestAbility(OAUTH_OFFPAGE),
+        oauthTestAbility('provider/registered-external', ['edit_theme_options']),
     ];
     $selfService = array_replace($grant, [
         'id' => 'self-service-editor',
         'expires' => 0,
         'policy' => 'self-service',
-        'abilities' => ['test/read', 'provider/unavailable'],
+        'abilities' => [OAUTH_READ, 'provider/unavailable'],
         'integration' => ['preserve' => ['all', 'native', 'fields']],
     ]);
     $store->transaction(fn() => $store->put('grant', $selfService['id'], $selfService));
@@ -2204,7 +2209,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $legacyEditor['id'],
-                ['test/write'],
+                [OAUTH_WRITE],
                 $operation,
             ),
             InvalidArgumentException::class,
@@ -2233,7 +2238,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $legacyEditor['id'],
-                ['test/read'],
+                [OAUTH_READ],
                 $operation,
             ),
             InvalidArgumentException::class,
@@ -2262,12 +2267,13 @@ try {
     );
     foreach (
         [
-            ['test/read', 'test/read'],
+            [OAUTH_READ, OAUTH_READ],
+            ['provider/registered-external'],
             ['missing/id'],
-            ['key' => 'test/read'],
+            ['key' => OAUTH_READ],
             [1],
             [false],
-            [['test/read']],
+            [[OAUTH_READ]],
             [''],
         ] as $invalid
     ) {
@@ -2280,20 +2286,20 @@ try {
         verify($store->rows('grant') === $snapshot, 'Invalid requests never change grants');
     }
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/read'], 'replace'),
+        fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_READ], 'replace'),
         InvalidArgumentException::class,
         'Only explicit allow/disallow operations exist',
     );
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/write'], 'allow'),
+        fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_WRITE], 'allow'),
         InvalidArgumentException::class,
         'Unverified original key material cannot expand an approval.',
     );
     $GLOBALS['test_options'] = $optionsBeforeEditor;
-    $allowed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/write'], 'allow');
+    $allowed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_WRITE], 'allow');
     verify(
         $allowed ===
-            array_replace($selfService, ['abilities' => ['test/read', 'provider/unavailable', 'test/write']]),
+            array_replace($selfService, ['abilities' => [OAUTH_READ, 'provider/unavailable', OAUTH_WRITE]]),
         'Allow merges selected IDs and preserves unavailable approved IDs plus all native metadata',
     );
     verify(
@@ -2301,32 +2307,32 @@ try {
         'Action API returns the exact verified saved grant',
     );
     verify(
-        OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/write'], 'allow') ===
+        OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_WRITE], 'allow') ===
             $allowed,
         'Repeated allow does not duplicate stored IDs',
     );
     $disallowed = OnMyBehalf\OAuth\Approvals::updateAbilities(
         7,
         $selfService['id'],
-        ['test/read'],
+        [OAUTH_READ],
         'disallow',
     );
     verify(
-        $disallowed['abilities'] === ['provider/unavailable', 'test/write'],
+        $disallowed['abilities'] === ['provider/unavailable', OAUTH_WRITE],
         'Disallow touches only selected exposed IDs, not unavailable/off-page approvals',
     );
     $GLOBALS['eligible'] = false;
     $GLOBALS['enabled'] = false;
     verify(
-        OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/read'], 'allow')[
+        OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_READ], 'allow')[
             'abilities'
-        ] === ['provider/unavailable', 'test/write', 'test/read'],
+        ] === ['provider/unavailable', OAUTH_WRITE, OAUTH_READ],
         'Old disabled account/global metadata cannot restrict new-policy consent changes',
     );
     $GLOBALS['eligible'] = true;
     $GLOBALS['enabled'] = true;
     $reductionGrant = array_replace($selfService, [
-        'abilities' => ['test/read', 'provider/unavailable', 'test/write'],
+        'abilities' => [OAUTH_READ, 'provider/unavailable', OAUTH_WRITE],
     ]);
     foreach ([null, '2', 1, 2, true, 'incomplete'] as $notReady) {
         // Every case must remove an existing approval, not pass through an already-absent no-op.
@@ -2336,27 +2342,27 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/offpage'],
+                [OAUTH_OFFPAGE],
                 'allow',
             ),
             InvalidArgumentException::class,
             'Allow requires exact explicit setup readiness',
         );
         verify(
-            OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/read'], 'disallow') ===
-                array_replace($reductionGrant, ['abilities' => ['provider/unavailable', 'test/write']]),
+            OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_READ], 'disallow') ===
+                array_replace($reductionGrant, ['abilities' => ['provider/unavailable', OAUTH_WRITE]]),
             'Every unavailable setup state permits an actual reduction and preserves the complete remaining record',
         );
     }
     $GLOBALS['test_options'][Runtime::SETUP_OPTION] = '1';
     $GLOBALS['ssl'] = false;
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/read'], 'allow'),
+        fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_READ], 'allow'),
         InvalidArgumentException::class,
         'Insecure HTTP cannot expand an approval',
     );
     verify(
-        OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/write'], 'disallow')[
+        OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_WRITE], 'disallow')[
             'abilities'
         ] === ['provider/unavailable'],
         'HTTP does not prevent safely removing selected actions',
@@ -2364,8 +2370,8 @@ try {
     $GLOBALS['ssl'] = true;
     foreach (
         [
-            ['abilities' => ['test/read', 'test/read']],
-            ['abilities' => ['key' => 'test/read']],
+            ['abilities' => [OAUTH_READ, OAUTH_READ]],
+            ['abilities' => ['key' => OAUTH_READ]],
             ['abilities' => [1]],
             ['expires' => time() + 60],
             ['user_id' => '7'],
@@ -2384,7 +2390,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/read'],
+                [OAUTH_READ],
                 'allow',
             ),
             RuntimeException::class,
@@ -2392,7 +2398,7 @@ try {
         );
     }
     $store->transaction(fn() => $store->put('grant', $selfService['id'], $selfService));
-    $invalidListing = array_replace($selfService, ['abilities' => ['invalid' => 'test/read']]);
+    $invalidListing = array_replace($selfService, ['abilities' => ['invalid' => OAUTH_READ]]);
     $store->transaction(fn() => $store->put('grant', $selfService['id'], $invalidListing));
     $listingWrites = $GLOBALS['oauth_test_db']->writes ?? null;
     $invalidListAdmin = new OnMyBehalf\Admin\Applications();
@@ -2448,14 +2454,14 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/write'],
+                [OAUTH_WRITE],
                 'allow',
             ),
             InvalidArgumentException::class,
             'Unavailable connections cannot gain actions',
         );
         verify(
-            OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/read'], 'disallow')[
+            OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_READ], 'disallow')[
                 'abilities'
             ] === ['provider/unavailable'],
             'Readable own records can still be restricted when client/resource/setup is unavailable',
@@ -2474,12 +2480,12 @@ try {
         $db->beforeTransaction = static function (OAuthTestDB $db) use ($selfService): void {
             $db->beforeTransaction = null;
             $fresh = $selfService;
-            $fresh['abilities'][] = 'test/offpage';
+            $fresh['abilities'][] = OAUTH_OFFPAGE;
             $db->rows['grant:' . $selfService['id']]['data'] = wp_json_encode($fresh);
         };
-        $merged = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], ['test/write'], 'allow');
+        $merged = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $selfService['id'], [OAUTH_WRITE], 'allow');
         verify(
-            $merged['abilities'] === ['test/read', 'provider/unavailable', 'test/offpage', 'test/write'],
+            $merged['abilities'] === [OAUTH_READ, 'provider/unavailable', OAUTH_OFFPAGE, OAUTH_WRITE],
             'Serialized action merge uses the latest record, preserving a concurrent off-page selection',
         );
         $db->readFailure = true;
@@ -2492,7 +2498,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/read'],
+                [OAUTH_READ],
                 'disallow',
             ),
             RuntimeException::class,
@@ -2505,7 +2511,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/read'],
+                [OAUTH_READ],
                 'disallow',
             ),
             RuntimeException::class,
@@ -2525,7 +2531,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/read'],
+                [OAUTH_READ],
                 'disallow',
             ),
             RuntimeException::class,
@@ -2542,7 +2548,7 @@ try {
             fn() => OnMyBehalf\OAuth\Approvals::updateAbilities(
                 7,
                 $selfService['id'],
-                ['test/read'],
+                [OAUTH_READ],
                 'disallow',
             ),
             RuntimeException::class,
@@ -2555,7 +2561,7 @@ try {
             'Uncertain commit makes exactly one transaction, commit and write, with no retry',
         );
         verify(
-            !in_array('test/read', $store->get('grant', $selfService['id'])['abilities'], true),
+            !in_array(OAUTH_READ, $store->get('grant', $selfService['id'])['abilities'], true),
             'Commit uncertainty must not claim rollback: the saved restriction may already be effective',
         );
     }
@@ -2938,18 +2944,26 @@ try {
     ];
     $beforeDecision = [$store->rows('grant'), $store->rows('code'), $GLOBALS['oauth_test_db']->writes ?? null];
     $invalidPosts = [
-        'missing decision' => ['abilities' => ['test/write']],
+        'missing decision' => ['abilities' => [OAUTH_WRITE]],
         'unknown decision' => ['decision' => 'unknown'],
         'array decision' => ['decision' => ['approve']],
     ];
-    $invalidSelections = ['[', 'null', '{"0":"test/write"}', '["test/write","test/write"]', '["test/unavailable"]', []];
+    $invalidSelections = [
+        '[',
+        'null',
+        wp_json_encode((object) ['0' => OAUTH_WRITE]),
+        wp_json_encode([OAUTH_WRITE, OAUTH_WRITE]),
+        wp_json_encode(['provider/registered-external']),
+        wp_json_encode(['test/unavailable']),
+        [],
+    ];
     foreach ($invalidSelections as $index => $compact) {
         $invalidPosts['invalid packed choice ' . $index] = ['decision' => 'approve', 'selected_abilities' => $compact];
     }
     $invalidPosts['both encodings'] = [
         'decision' => 'approve',
-        'selected_abilities' => '["test/write"]',
-        'abilities' => ['test/read'],
+        'selected_abilities' => wp_json_encode([OAUTH_WRITE]),
+        'abilities' => [OAUTH_READ],
     ];
     foreach ($invalidPosts as $case => $invalidPost) {
         $_POST = $consentPost + $invalidPost;
@@ -2969,7 +2983,9 @@ try {
         verify($beforeDecision === $afterDecision, 'Invalid consent creates no grant or code and makes no writes');
     }
 
-    $_POST = $consentPost + ['decision' => 'approve', 'selected_abilities' => '["test/write"]'];
+    $GLOBALS['admin_caps']['edit_theme_options'] = true;
+    $selected = [OAUTH_WRITE, 'provider/registered-external'];
+    $_POST = $consentPost + ['decision' => 'approve', 'selected_abilities' => wp_json_encode($selected)];
     $GLOBALS['eligible'] = false;
     $GLOBALS['enabled'] = false;
     try {
@@ -2987,8 +3003,8 @@ try {
     verify(
         $consented['policy'] === 'self-service'
             && $consented['expires'] === 0
-            && $consented['abilities'] === ['test/write'],
-        'Packed approval stores the exact checked IDs and the self-service marker without an inherited ceiling',
+            && $consented['abilities'] === $selected,
+        'Packed approval stores exact built-in and third-party IDs only when the user has the provider capability',
     );
     verify(
         $consented['user_id'] === 7
@@ -3002,12 +3018,13 @@ try {
         'Explicit fresh authorization does not silently rewrite a different legacy approval',
     );
 
+    unset($GLOBALS['admin_caps']['edit_theme_options']);
     $blockedTx = hash('sha256', 'capability-changed-during-consent');
     $store->transaction(fn() => $store->put('consent', $blockedTx, $consentRecord, time() + 600));
-    $GLOBALS['abilities'][] = oauthTestAbility('test/theme', ['edit_theme_options']);
+    $GLOBALS['abilities'][] = oauthTestAbility(OAUTH_RESTRICTED, ['edit_theme_options']);
     $GLOBALS['admin_caps']['edit_theme_options'] = true;
     verify(
-        OnMyBehalf\Utils\AbilityAccess::allows(7, 'test/theme'),
+        OnMyBehalf\Utils\AbilityAccess::allows(7, OAUTH_RESTRICTED),
         'The declared capability permits the choice before a change of access',
     );
     unset($GLOBALS['admin_caps']['edit_theme_options'], $GLOBALS['consent_redirect']);
@@ -3016,7 +3033,7 @@ try {
         'transaction' => $blockedTx,
         '_wpnonce' => 'valid-on_my_behalf_consent_' . $blockedTx,
         'decision' => 'approve',
-        'abilities' => ['test/read', 'test/theme'],
+        'abilities' => [OAUTH_READ, OAUTH_RESTRICTED],
     ];
     rejectedAs(
         fn() => (new OnMyBehalf\Admin\Consent())->authorize(),
@@ -3056,7 +3073,7 @@ try {
             '_wpnonce' => 'valid-on_my_behalf_consent_' . $nameTx,
             'decision' => 'approve',
             'approval_name' => $inputName,
-            'abilities' => ['test/read'],
+            'abilities' => [OAUTH_READ],
         ];
         unset($GLOBALS['consent_redirect']);
         try {
@@ -3075,7 +3092,7 @@ try {
         );
         verify(
             $namedGrant['user_id'] === 7
-                && $namedGrant['abilities'] === ['test/read']
+                && $namedGrant['abilities'] === [OAUTH_READ]
                 && $namedGrant['client_id'] === $params['client_id'],
             'Personal names do not alter the selected identities or user/client binding',
         );
@@ -3144,7 +3161,7 @@ try {
         'Deny consumes consent without creating an approval',
     );
     foreach (
-        ['stale-selection' => ['provider/removed'], 'throwing-catalog' => ['test/write']] as $case => $selection
+        ['stale-selection' => ['provider/removed'], 'throwing-catalog' => [OAUTH_WRITE]] as $case => $selection
     ) {
         $cancelTx = hash('sha256', 'cancel-' . $case);
         $store->transaction(fn() => $store->put('consent', $cancelTx, $consentRecord, time() + 600));
@@ -3205,7 +3222,7 @@ try {
         'transaction' => $blockedTx,
         '_wpnonce' => 'valid-on_my_behalf_consent_' . $blockedTx,
         'decision' => 'approve',
-        'abilities' => ['test/write'],
+        'abilities' => [OAUTH_WRITE],
     ];
     foreach (['read', 'setup', 'https'] as $blockedReason) {
         $GLOBALS['admin_caps']['read'] = $blockedReason !== 'read';

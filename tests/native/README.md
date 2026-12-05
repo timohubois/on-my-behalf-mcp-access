@@ -46,6 +46,7 @@ Never borrow the original/shared site's database, configuration, salts, credenti
 | `query-defaults.php` | Native query forwarding and defaults, role-dependent visibility, URL/front page selectors, media filters and parent-scoped revision reads. |
 | `integration.php` | ACF complete definitions/values, layout and applicable root scope, native filters, JSON failures, native schema and REST/read isolation. Requires Flexible Content/repeater support, two distinct published pages, an attachment image and an administrator. |
 | `editor-value-context.php` | Frontend-to-editor ACF context, cache restoration and layout-control occurrences. Requires the actual layout-filtering provider and request-local object caching. |
+| `managed-editorial.php` | Real OAuth/Adapter checks: Core settings require both explicit approval and the native capability; a navigation record stays outside first-party editorial scope while approved page editing works. Uses the dedicated fixture editor and preview approval and restores both before returning. |
 | `draft-previews.php` | Managed HTTP issuance and native frontend saved-state rendering, expiry, live approval and object permissions, identity/route/query boundaries, and headers. Requires reachable fixture HTTP, a compatible theme, an existing owned writable MU-plugin directory, and a fresh legitimately issued token for a distinct editor’s disposable approval that allows Preview. The test revokes that approval. |
 | `media.php` | Native controller records, query ordering/pagination, permission-before-preparation and formatter failures. Requires two attachments, a page and an administrator; no incidental ACF requirement. |
 | `media-writes.php` | Actual uploaded bytes/files, metadata/omissions, native serialization, locks and partial insertion. Requires an existing writable uploads directory physically inside the fixture and image support. |
@@ -75,7 +76,7 @@ For the preview regression, privately supply `ON_MY_BEHALF_OWNED_TOKEN` and `ON_
 
 ## Browser check: large consent selections
 
-On a disposable Flynt/ACF fixture with more than 64 offered abilities, set `max_input_vars=64` in the fixture’s HTTP PHP process only. Use a fresh application request through the client and the native login for each case:
+On a disposable Flynt/ACF fixture, set `max_input_vars=12` in the fixture’s HTTP PHP process only. Make sure the consent screen offers more than 12 choices. Use a fresh application request through the client and the native login for each case:
 
 1. With JavaScript enabled, choose **YOLO**, **Add**, and **Review**. Approve and verify that the code exchange succeeds and the saved grant contains exactly the reviewed IDs.
 2. Repeat through **Review**, then choose **Cancel connection**. Verify that the client receives `access_denied` and no grant or authorization code is created.

@@ -86,6 +86,22 @@ foreach (wp_get_abilities() as $ability) {
         'Every discovered owned ability belongs to the available release inventory: ' . $name,
     );
 }
+// First-party inventory is checked separately from native provider exposure.
+$editorial = array_diff_key($expected, [$prefix . '/get-flynt-components' => true]);
+$catalog = OnMyBehalf\Utils\AbilityAccess::catalog();
+$owned = array_filter(
+    $catalog,
+    static fn(string $id): bool => str_starts_with($id, $prefix . '/'),
+    ARRAY_FILTER_USE_KEY,
+);
+$assert(
+    array_diff_key($editorial, $owned) === [] && array_diff_key($owned, $editorial) === [],
+    'The managed catalog keeps the available built-in editorial IDs.',
+);
+$assert(isset($catalog['core/get-site-info'], $catalog['core/settings-get']), 'Native Core MCP abilities are offered.');
+foreach ($catalog as $name => $ability) {
+    $assert($ability === wp_get_ability($name), 'The managed catalog preserves the native object: ' . $name);
+}
 $upload = wp_get_ability($prefix . '/upload-media');
 $assert(
     $upload->get_required_capabilities() === ['upload_files'],

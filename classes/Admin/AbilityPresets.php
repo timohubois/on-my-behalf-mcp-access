@@ -67,7 +67,7 @@ final class AbilityPresets
                 'Select every ability offered here, including those from WordPress and other plugins.',
                 'on-my-behalf-mcp-access',
             ) . ' ' . __(
-                'This can expose private data, edit live content, trash content, or create shareable draft links.',
+                'This can expose private data, change live content or settings, and create shareable draft links.',
                 'on-my-behalf-mcp-access',
             ),
             'abilities' => $ids,

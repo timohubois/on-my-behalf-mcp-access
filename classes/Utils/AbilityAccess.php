@@ -1,6 +1,6 @@
 <?php
 
-/** Shares native ability eligibility and exact approval intersections, not provider permissions. */
+/** Resolves native provider exposure and exact application approval without replacing native permissions. */
 
 declare(strict_types=1);
 
@@ -35,7 +35,12 @@ final class AbilityAccess
             $name = $ability->get_name();
             $meta = $ability->get_meta();
             $mcp = $meta['mcp'] ?? null;
-            if (!McpAbilityExposure::is_public($ability) || str_starts_with($name, 'mcp-adapter/')) {
+            // Adapter helpers have separate rules; the Flynt registry is not a managed editing tool.
+            if (
+                !McpAbilityExposure::is_public($ability)
+                || str_starts_with($name, 'mcp-adapter/')
+                || $name === 'on-my-behalf/get-flynt-components'
+            ) {
                 continue;
             }
             $type = $mcp['type'] ?? 'tool';

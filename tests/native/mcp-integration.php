@@ -139,13 +139,14 @@ $assert(
         && McpAbilityExposure::is_public($catalog[$getPosts]),
     'The original WordPress provider object carries explicit MCP exposure and annotation metadata.',
 );
+$siteInfo = wp_get_ability($coreSiteInfo);
 $assert(
-    ($catalog[$coreSiteInfo] ?? null) instanceof WP_Ability
-        && $catalog[$coreSiteInfo] === wp_get_ability($coreSiteInfo)
-        && $catalog[$coreSiteInfo]->get_meta()['public'] === true
-        && !isset($catalog[$coreSiteInfo]->get_meta()['mcp']['public'])
-        && McpAbilityExposure::is_public($catalog[$coreSiteInfo]),
-    'Public exposure can be inherited from native provider metadata, preserving the original object.',
+    $siteInfo instanceof WP_Ability
+        && $siteInfo->get_meta()['public'] === true
+        && !isset($siteInfo->get_meta()['mcp']['public'])
+        && McpAbilityExposure::is_public($siteInfo)
+        && ($catalog[$coreSiteInfo] ?? null) === $siteInfo,
+    'The managed catalog preserves native Core abilities with inherited MCP exposure.',
 );
 $index = static function (object $server) use ($schema, $assert): array {
     $result = [];
@@ -172,6 +173,7 @@ $assert(
     array_keys($managedTools) === array_merge($infra, array_keys($publicTools)),
     'The booted managed server projects each eligible tool alongside native helpers.',
 );
+$assert(isset($managedTools[$coreSiteInfo]), 'The managed server projects the native Core tool for approval.');
 $assert(
     $managed->get_resources($schema) === [] && $managed->get_prompts($schema) === [],
     'Stock fixture has no optional provider surfaces.',
@@ -220,8 +222,25 @@ $discovered = array_column($outcome['structuredContent']->abilities ?? [], null,
 $assert(
     ($outcome['isError'] ?? null) === false
         && ($discovered[$getPosts]->label ?? null) === $catalog[$getPosts]->get_label()
-        && ($discovered[$getPosts]->description ?? null) === $catalog[$getPosts]->get_description(),
-    'The unrelated server’s real generic tool still executes and returns native discovery records.',
+        && ($discovered[$getPosts]->description ?? null) === $catalog[$getPosts]->get_description()
+        && ($discovered[$coreSiteInfo]->label ?? null) === $siteInfo->get_label(),
+    'The official default discovery still returns editorial and public Core ability records.',
+);
+$executeCore = $schema->fromArray(CallToolRequest::class, [
+    'jsonrpc' => '2.0',
+    'id' => 5,
+    'method' => 'tools/call',
+    'params' => [
+        'name' => $defaultTools[$infra[2]][0]->get_name(),
+        'arguments' => ['ability_name' => $coreSiteInfo, 'parameters' => ['fields' => ['name']]],
+    ],
+]);
+$outcome = (new ToolsHandler($default))->call_tool($executeCore, $context);
+$assert(
+    ($outcome['isError'] ?? null) === false
+        && ($outcome['structuredContent']->success ?? null) === true
+        && ($outcome['structuredContent']->data->name ?? null) === get_bloginfo('name'),
+    'The official default still dispatches the public Core ability through native generic execution.',
 );
 $request = new WP_REST_Request('POST', McpServer::REST_PATH);
 $request->set_header('Content-Type', 'application/json');
@@ -249,9 +268,10 @@ $retired = ['enabled' => false, 'abilities' => [$upload]];
 try {
     update_user_meta($reader, $retiredKey, $retired);
     $assert(
-        in_array($upload, AbilityAccess::allowedAbilities($admin), true)
-            && in_array($coreSiteInfo, AbilityAccess::allowedAbilities($admin), true),
-        'Administrator native minima allow media upload and core site information.',
+        isset(wp_get_abilities(['has_required_capabilities' => true])[$coreSiteInfo])
+            && in_array($coreSiteInfo, AbilityAccess::allowedAbilities($admin, [$upload, $coreSiteInfo]), true)
+            && in_array($upload, AbilityAccess::allowedAbilities($admin, [$upload, $coreSiteInfo]), true),
+        'An exact selection can contain both an eligible native Core and built-in editorial ability.',
     );
     wp_set_current_user($reader);
     $assert(UserAccess::isAvailable(wp_get_current_user()), 'A native reader is eligible without old opt-in.');

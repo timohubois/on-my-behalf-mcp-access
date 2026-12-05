@@ -102,7 +102,7 @@ $consentPost = static function (string $tx): void {
         'transaction' => $tx,
         '_wpnonce' => wp_create_nonce('on_my_behalf_consent_' . $tx),
         'decision' => 'approve',
-        'abilities' => ['test/read'],
+        'abilities' => [OAUTH_READ],
     ];
     unset($GLOBALS['consent_redirect']);
     try {

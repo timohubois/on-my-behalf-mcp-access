@@ -214,6 +214,7 @@ check_approved() {
       ON_MY_BEHALF_TEST_PRIOR_USER_ID="$admin" check oauth-user-reentry
     wp_site plugin deactivate wordpress-seo --quiet
   fi
+  ON_MY_BEHALF_OWNED_TOKEN="$token" ON_MY_BEHALF_TEST_PREVIEW_APPROVAL="$grant" check managed-editorial
   ON_MY_BEHALF_OWNED_TOKEN="$token" ON_MY_BEHALF_TEST_PREVIEW_APPROVAL="$grant" check draft-previews
 }
 
