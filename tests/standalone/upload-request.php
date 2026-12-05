@@ -33,7 +33,7 @@ namespace {
     }
     function wp_max_upload_size(): int
     {
-        return 5 * 1024 * 1024;
+        return apply_filters('upload_size_limit', 8 * 1024 * 1024);
     }
     function get_option(string $name): bool
     {
@@ -58,6 +58,16 @@ namespace {
                 'bytes' => $request->get_body(),
                 'mime' => $request->get_header('Content-Type'),
                 'other_title' => $other->get_param('title'),
+                'unfiltered' => apply_filters('map_meta_cap', ['unfiltered_upload'], 'unfiltered_upload'),
+                'ordinary' => apply_filters('map_meta_cap', ['upload_files'], 'upload_files'),
+                'types' => apply_filters('upload_mimes', [
+                    'png' => 'image/png',
+                    'mp3' => 'audio/mpeg',
+                    'mp4' => 'video/mp4',
+                    'pdf' => 'application/pdf',
+                    'svg' => 'image/svg+xml',
+                    'html' => 'text/html',
+                ]),
             ];
             if (self::$mode === 'permission-error') {
                 return new WP_Error('native_permission_error', 'Native denial.');
@@ -163,8 +173,18 @@ namespace {
                 'Unrelated native REST requests retain their JSON parameter behavior.',
             );
             $assert(
-                !has_filter('rest_request_parameter_order'),
-                'The exact-request upload filter is removed on every return and throw.',
+                $seen['unfiltered'] === ['unfiltered_upload'] && $seen['ordinary'] === ['upload_files'],
+                'The wrapper does not change native capability mapping.',
+            );
+            $assert(
+                array_keys($seen['types']) === ['png', 'mp3', 'mp4', 'pdf', 'svg', 'html'],
+                'The wrapper does not replace the site MIME list.',
+            );
+            $assert(
+                !has_filter('rest_request_parameter_order')
+                    && !has_filter('map_meta_cap')
+                    && !has_filter('upload_mimes'),
+                'The temporary upload filters are removed on every return and throw.',
             );
             $expected_id = in_array($mode, ['success', 'read-error'], true) ? 41 : null;
             $assert(
@@ -194,6 +214,31 @@ namespace {
                 'Only the deliberately throwing controller branch throws.',
             );
         }
+    }
+    $large = str_repeat('X', 6 * 1024 * 1024);
+    $large_input = [
+        'filename' => 'owned-large-file.txt',
+        'mime_type' => 'text/plain',
+        'data_base64' => base64_encode($large),
+    ];
+    WP_REST_Attachments_Controller::$mode = 'success';
+    $result = OnMyBehalf\Abilities\WordPress\UploadMedia::execute($large_input);
+    $assert(
+        $result === ['media' => ['id' => 41]] && WP_REST_Attachments_Controller::$seen['bytes'] === $large,
+        'A file over 5 MiB reaches the native controller when the site limit allows it.',
+    );
+    $saved = WP_REST_Attachments_Controller::$seen;
+    $smaller_limit = static fn(): int => strlen($large) - 1;
+    add_filter('upload_size_limit', $smaller_limit);
+    try {
+        $result = OnMyBehalf\Abilities\WordPress\UploadMedia::execute($large_input);
+        $assert(
+            $result instanceof WP_Error && $result->get_error_code() === 'on_my_behalf_upload_size'
+                && WP_REST_Attachments_Controller::$seen === $saved,
+            'A smaller WordPress limit rejects the same decoded bytes before the native controller is called.',
+        );
+    } finally {
+        remove_filter('upload_size_limit', $smaller_limit);
     }
     \OnMyBehalf\Tests\report(
         "Success: {$count} upload byte/argument boundary assertions passed "

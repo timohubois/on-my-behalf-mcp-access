@@ -45,15 +45,15 @@ final class SearchMedia
                     'page' => [
                         'type' => 'integer',
                         'minimum' => 1,
-                        'default' => 1,
-                        'description' => __('Collection page number.', 'on-my-behalf-mcp-access'),
+                        'description' => __('Page number; omit for the first page.', 'on-my-behalf-mcp-access'),
                     ],
                     'per_page' => [
                         'type' => 'integer',
                         'minimum' => 1,
-                        'maximum' => 100,
-                        'default' => 10,
-                        'description' => __('Maximum query matches per page.', 'on-my-behalf-mcp-access'),
+                        'description' => __(
+                            'Matches per page; omit to use the WordPress query default.',
+                            'on-my-behalf-mcp-access',
+                        ),
                     ],
                 ],
                 'additionalProperties' => false,
@@ -100,21 +100,22 @@ final class SearchMedia
             );
         }
         $page = (int) ($input['page'] ?? 1);
-        // Bounded media collection with stable page boundaries; not WP_Query's frontend defaults.
         $args = [
             'post_type' => 'attachment',
             'post_status' => 'inherit',
             'perm' => 'readable',
-            'paged' => $page,
-            'posts_per_page' => $input['per_page'] ?? 10,
-            'orderby' => ['date' => 'DESC', 'ID' => 'DESC'],
             'fields' => 'ids',
         ];
-        if (isset($input['search'])) {
-            $args['s'] = $input['search'];
-        }
-        if (isset($input['mime_type'])) {
-            $args['post_mime_type'] = $input['mime_type'];
+        $selectors = [
+            'page' => 'paged',
+            'per_page' => 'posts_per_page',
+            'search' => 's',
+            'mime_type' => 'post_mime_type',
+        ];
+        foreach ($selectors as $parameter => $name) {
+            if (isset($input[$parameter])) {
+                $args[$name] = $input[$parameter];
+            }
         }
         $query = new WP_Query($args);
         $media = [];

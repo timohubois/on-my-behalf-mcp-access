@@ -50,8 +50,9 @@ $assert(
 foreach ([$searchMedia, $history] as $ability) {
     $bound = $ability->get_input_schema()['properties']['per_page'];
     $assert(
-        $bound['default'] === 10 && $bound['minimum'] === 1 && $bound['maximum'] === 100,
-        'The installed media and revision schemas keep their bounded page sizes.',
+        $bound['minimum'] === 1
+            && !array_key_exists('default', $bound) && !array_key_exists('maximum', $bound),
+        'The installed media and revision schemas do not add a page-size default or cap.',
     );
 }
 
@@ -296,20 +297,24 @@ try {
                 'post_type' => 'attachment',
                 'post_status' => 'inherit',
                 'perm' => 'readable',
-                'paged' => 1,
-                'posts_per_page' => 10,
-                'orderby' => ['date' => 'DESC', 'ID' => 'DESC'],
                 'fields' => 'ids',
             ]],
-            'Default attachment collection keeps bounded native ordering without empty search or MIME arguments.',
+            'Default media query leaves omitted pagination, ordering, search and MIME selectors to WordPress.',
         );
     } finally {
         remove_action('pre_get_posts', $observeQuery);
     }
+    $nativeMedia = new WP_Query([
+        'post_type' => 'attachment',
+        'post_status' => 'inherit',
+        'perm' => 'readable',
+        'fields' => 'ids',
+    ]);
     $assert(
-        $default['page'] === 1
-            && array_values(array_intersect($mediaIds($default), $attachments)) === array_reverse($attachments),
-        'Omitted search/MIME keeps all owned attachments together and same-date ordering follows descending ID.',
+        $nativeMedia->get('posts_per_page') === 2 && count($nativeMedia->posts) === 2
+            && $default['page'] === 1 && $default['max_num_pages'] === $nativeMedia->max_num_pages
+            && $mediaIds($default) === array_map('intval', $nativeMedia->posts),
+        'The media collection agrees with the native query under the site’s two-item page size.',
     );
     $input = ['search' => $tag, 'mime_type' => 'text/plain', 'page' => 2, 'per_page' => 1];
     $media = $ok($searchMedia->execute($input));
@@ -327,17 +332,18 @@ try {
     }
     $foreign = _wp_put_post_revision(get_post($private));
     $assert(is_int($foreign) && $foreign > 0, 'Create a revision of a different owned parent.');
-    $first = $ok($history->execute(['post_id' => $published]));
+    $all = $ok($history->execute(['post_id' => $published]));
+    $native = array_values(wp_get_post_revisions($published));
     $assert(
-        $first['revisions'] === array_map(
-            static fn (int $id): array => get_post($id)->to_array(),
-            array_slice(array_reverse($revisions), 0, 10),
-        ) && $first['autosave_ids'] === [$revisions[10]] && $first['max_num_pages'] === 2 && $first['page'] === 1,
-        'Default revision query returns ten complete parent-scoped records, descending by date/ID, with autosave ID.',
+        $all['revisions'] === array_map(static fn(WP_Post $revision): array => $revision->to_array(), $native)
+            && count($all['revisions']) === count($revisions) && $all['autosave_ids'] === [$revisions[10]]
+            && $all['max_num_pages'] === 1 && $all['page'] === 1,
+        'Omitted pagination matches the complete native revision history and preserves the autosave ID.',
     );
-    $next = $ok($history->execute(['post_id' => (string) $published, 'page' => 2]));
+    $next = $ok($history->execute(['post_id' => (string) $published, 'page' => 2, 'per_page' => 10]));
     $assert(
-        array_column($next['revisions'], 'ID') === [$revisions[0]] && $next['autosave_ids'] === [],
+        array_column($next['revisions'], 'ID') === [$revisions[0]] && $next['autosave_ids'] === []
+            && $next['max_num_pages'] === 2 && $next['page'] === 2,
         'The native second page is scoped to the same parent and accepts an exact decimal string ID.',
     );
     foreach ([(float) $published, $published . '.0', $published . 'e0', (string) PHP_INT_MAX . '0'] as $invalid) {

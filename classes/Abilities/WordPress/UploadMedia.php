@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Uploads bounded client-supplied bytes through the native attachment controller.
+ * Uploads client-supplied bytes through the native attachment controller.
  * Accepts neither server paths nor remote downloads and never rolls back native effects.
  */
 
@@ -17,9 +17,6 @@ defined('ABSPATH') || exit;
 
 final class UploadMedia
 {
-    public const int MAX_BYTES = 5 * 1024 * 1024;
-    public const int MAX_BASE64_LENGTH = 6990508;
-
     public function __construct()
     {
         wp_register_ability('on-my-behalf/upload-media', [
@@ -29,7 +26,7 @@ final class UploadMedia
                 'on-my-behalf-mcp-access',
             ) . ' ' .
                 __(
-                    'Requires upload permission; native file policies and hooks apply.',
+                    'Requires upload permission and follows the site’s WordPress upload rules.',
                     'on-my-behalf-mcp-access',
                 ) . ' ' .
                 __(
@@ -58,20 +55,19 @@ final class UploadMedia
                             'maxLength' => 255,
                             'pattern' => '^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$',
                             'description' => __(
-                                'Claimed MIME type; WordPress validates the actual file.',
+                                'Claimed media MIME type; WordPress validates the actual file.',
                                 'on-my-behalf-mcp-access',
                             ),
                         ],
                         'data_base64' => [
                             'type' => 'string',
                             'minLength' => 4,
-                            'maxLength' => self::MAX_BASE64_LENGTH,
                             'description' => __(
                                 'Canonical base64 of the actual file bytes, not a URL or data URI.',
                                 'on-my-behalf-mcp-access',
                             ) . ' ' .
                                 __(
-                                    'Maximum 5 MiB decoded, further restricted by the site’s native upload limit.',
+                                    'Decoded bytes must fit the site’s WordPress upload limit.',
                                     'on-my-behalf-mcp-access',
                                 ) . ' ' .
                                 __('Do not invent file bytes.', 'on-my-behalf-mcp-access'),
@@ -125,23 +121,18 @@ final class UploadMedia
         }
 
         $encoded = $input['data_base64'] ?? null;
-        if (!is_string($encoded) || strlen($encoded) > self::MAX_BASE64_LENGTH) {
-            return new WP_Error(
-                'on_my_behalf_upload_size',
-                __('The encoded file exceeds the upload limit.', 'on-my-behalf-mcp-access'),
-            );
-        }
-        $bytes = base64_decode($encoded, true);
+        $bytes = is_string($encoded) ? base64_decode($encoded, true) : false;
         if (false === $bytes || '' === $bytes || base64_encode($bytes) !== $encoded) {
             return new WP_Error(
                 'on_my_behalf_upload_encoding',
                 __('Supply canonical base64 file bytes.', 'on-my-behalf-mcp-access'),
             );
         }
-        if (strlen($bytes) > min(self::MAX_BYTES, wp_max_upload_size())) {
+        // PHP's multipart file limit does not apply to file bytes carried inside MCP JSON.
+        if (strlen($bytes) > wp_max_upload_size()) {
             return new WP_Error(
                 'on_my_behalf_upload_size',
-                __('The file exceeds the native or MCP upload limit.', 'on-my-behalf-mcp-access'),
+                __('The file exceeds the site’s WordPress upload limit.', 'on-my-behalf-mcp-access'),
             );
         }
 
@@ -168,7 +159,7 @@ final class UploadMedia
                 $request->set_header('Content-Disposition', 'attachment; filename="' . $filename . '"');
                 $request->set_body($bytes);
 
-                // A JSON file is upload data, not a second source of controller arguments.
+                // File bytes are upload data, not a second source of controller arguments.
                 // Preserve the actual MIME/body and native argument order, excluding only this request's JSON source.
                 $fileParams = static function (
                     array $order,

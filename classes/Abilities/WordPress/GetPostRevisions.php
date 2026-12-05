@@ -49,15 +49,15 @@ final class GetPostRevisions
                     'page' => [
                         'type' => 'integer',
                         'minimum' => 1,
-                        'default' => 1,
-                        'description' => __('Collection page number.', 'on-my-behalf-mcp-access'),
+                        'description' => __('Page number when per_page is supplied.', 'on-my-behalf-mcp-access'),
                     ],
                     'per_page' => [
                         'type' => 'integer',
                         'minimum' => 1,
-                        'maximum' => 100,
-                        'default' => 10,
-                        'description' => __('Maximum query matches per page.', 'on-my-behalf-mcp-access'),
+                        'description' => __(
+                            'Matches per page; omit to retrieve the native full history.',
+                            'on-my-behalf-mcp-access',
+                        ),
                     ],
                 ],
                 'required' => ['post_id'],
@@ -138,15 +138,19 @@ final class GetPostRevisions
                 'on-my-behalf-mcp-access',
             );
         }
-        // Keep history bounded for MCP; core's revisions collection can otherwise return all records.
-        $query = new WP_Query([
+        // WordPress revision history is unpaged unless the caller asks for a page size.
+        $args = [
             'post_parent' => $post->ID,
             'post_type' => 'revision',
             'post_status' => 'inherit',
-            'posts_per_page' => $input['per_page'] ?? 10,
-            'paged' => $result['page'],
-            'orderby' => ['date' => 'DESC', 'ID' => 'DESC'],
-        ]);
+            'posts_per_page' => $input['per_page'] ?? -1,
+            'orderby' => 'date ID',
+            'order' => 'DESC',
+        ];
+        if (isset($input['page'])) {
+            $args['paged'] = $input['page'];
+        }
+        $query = new WP_Query($args);
         foreach ($query->posts as $revision) {
             if ('revision' !== $revision->post_type || $post->ID !== (int) $revision->post_parent) {
                 continue;
@@ -159,7 +163,12 @@ final class GetPostRevisions
                 $result['autosave_ids'][] = $revision->ID;
             }
         }
-        $result['max_num_pages'] = (int) $query->max_num_pages;
+        if ($query->get('nopaging')) {
+            $result['page'] = 1;
+            $result['max_num_pages'] = (int) ($query->posts !== []);
+        } else {
+            $result['max_num_pages'] = (int) $query->max_num_pages;
+        }
         if (false === wp_json_encode($result)) {
             return new WP_Error(
                 'on_my_behalf_json_error',

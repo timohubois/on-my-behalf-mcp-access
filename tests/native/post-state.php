@@ -72,7 +72,7 @@ try {
             'Native WordPress numeric-string input validation is authoritative for lock/history reads.',
         );
     }
-    foreach ([['page' => 0], ['per_page' => 0], ['per_page' => 101], ['revision_id' => 1]] as $input) {
+    foreach ([['page' => 0], ['per_page' => 0], ['per_page' => 'many'], ['revision_id' => 1]] as $input) {
         $assert(
             is_wp_error($history->execute(['post_id' => $post_id] + $input)),
             'Invalid revision parameters rejected.',
@@ -188,16 +188,16 @@ try {
                 return $posts;
             }
             // Native posts_pre_query contract: a short-circuit supplies pagination totals too.
-            $query->found_posts = 3;
-            $query->max_num_pages = (int) ceil(3 / (int) $query->get('posts_per_page'));
+            $query->found_posts = count($fixtures);
+            $size = (int) $query->get('posts_per_page');
+            $query->max_num_pages = $query->get('nopaging') ? 1 : (int) ceil(count($fixtures) / $size);
             if ($inject_foreign) {
                 return [$foreign, $wrong_type];
             }
-            return array_slice(
-                $fixtures,
-                ((int) $query->get('paged') - 1) * (int) $query->get('posts_per_page'),
-                (int) $query->get('posts_per_page'),
-            );
+            if ($query->get('nopaging')) {
+                return $fixtures;
+            }
+            return array_slice($fixtures, (max(1, (int) $query->get('paged')) - 1) * $size, $size);
         },
         2,
     );
@@ -218,8 +218,10 @@ try {
             && [] === $second['autosave_ids'],
         'Numeric-string pagination returns an integer page and its native autosave scope.',
     );
-    $empty = $ok($history->execute(['post_id' => $post_id, 'page' => 50]));
+    $empty = $ok($history->execute(['post_id' => $post_id, 'page' => 50, 'per_page' => 2]));
     $assert([] === $empty['revisions'], 'Out-of-range native query is an empty collection.');
+    $all = $ok($history->execute(['post_id' => $post_id, 'per_page' => 101]));
+    $assert(count($all['revisions']) === count($fixtures), 'There is no separate MCP page-size cap.');
     $assert(
         !isset($first['acf']) && !isset($first['revisions'][0]['acf']),
         'No current ACF values masquerade as historical values.',

@@ -91,7 +91,6 @@ $query = new WP_Query([
     'perm' => 'readable',
     'posts_per_page' => 1,
     'paged' => 1,
-    'orderby' => ['date' => 'DESC', 'ID' => 'DESC'],
     'fields' => 'ids',
 ]);
 $assert(
@@ -116,12 +115,16 @@ if ('' !== $term) {
         'Search resolves an existing title without an ID.',
     );
 }
+$bigger = $ok($search->execute(['per_page' => 101]));
+$assert(
+    $bigger['max_num_pages'] === 1 && count($bigger['media']) >= 2,
+    'An explicit native page size is not restricted by a separate MCP cap.',
+);
 $empty = $ok($search->execute(['search' => 'mcp-no-such-attachment-842170317']));
 $assert([] === $empty['media'], 'No matches is an empty native collection, not invented media.');
 foreach (
     [
         ['page' => 0],
-        ['per_page' => 101],
         ['per_page' => 0],
         ['search' => ''],
         ['mime_type' => ''],

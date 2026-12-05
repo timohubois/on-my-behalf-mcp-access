@@ -118,6 +118,41 @@ try {
         false !== wp_json_encode($update->get_input_schema()),
         'Update schema is JSON data, not callbacks.',
     );
+    $site_file = [
+        'filename' => 'owned-mcp-media.ombtxt',
+        'mime_type' => 'text/plain',
+        'data_base64' => base64_encode('An owned plain text fixture.'),
+    ];
+    $before_ids = $ids;
+    $assert(
+        is_wp_error($upload->execute($site_file)) && $ids === $before_ids,
+        'WordPress rejects an extension that the site does not allow.',
+    );
+    $extra_mimes = static fn(array $mimes): array => ['ombtxt' => 'text/plain'] + $mimes;
+    add_filter('upload_mimes', $extra_mimes);
+    try {
+        $result = $upload->execute($site_file);
+        $assert(
+            !is_wp_error($result) && $result['media']['mime_type'] === 'text/plain',
+            'The same file succeeds when the site allows its extension.',
+        );
+    } finally {
+        remove_filter('upload_mimes', $extra_mimes);
+    }
+
+    $small_limit = static fn(): int => 8;
+    add_filter('upload_size_limit', $small_limit);
+    try {
+        $before_ids = $ids;
+        $result = $upload->execute($input);
+        $assert(
+            is_wp_error($result) && $result->get_error_code() === 'on_my_behalf_upload_size' && $ids === $before_ids,
+            'The configured WordPress upload limit applies to decoded MCP file bytes.',
+        );
+    } finally {
+        remove_filter('upload_size_limit', $small_limit);
+    }
+
     $r = $upload->execute($input);
     $assert(
         !is_wp_error($r),
