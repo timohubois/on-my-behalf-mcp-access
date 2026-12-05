@@ -346,7 +346,7 @@ try {
     $promptId = 'on-my-behalf/compose-flynt-content';
     $publicExternal = $prefix . '/public-tool';
     $unreviewed = $prefix . '/private-tool';
-    $descriptions = 'Full provider description <fixture> & data.';
+    $descriptions = 'Full provider description <fixture> + & data.';
     foreach (
         [
             $resource => ['A <fixture> resource', 'resource'],
@@ -547,6 +547,32 @@ try {
             && array_intersect_key($resetArgs, ['s' => true, 'on_my_behalf_status' => true]) === []
             && $resetArgs[ActionListTable::APPLICATION_SEARCH] === 'Editorial',
         'Editor search/status/All stay independent from application return context.',
+    );
+    $search = '+ & data.';
+    $onePerPage = static fn(): int => 1;
+    add_filter('on_my_behalf_actions_per_page', $onePerPage);
+    try {
+        [$punctuation] = $open(array_replace($view, ['s' => $search]));
+    } finally {
+        remove_filter('on_my_behalf_actions_per_page', $onePerPage);
+    }
+    $linkTypes = [
+        '//thead//a[contains(@href,"orderby=")]',
+        '//a[contains(@class,"next-page")]',
+        '//li[@class="allowed"]/a',
+    ];
+    foreach ($linkTypes as $selector) {
+        $href = $punctuation->query($selector)->item(0)?->getAttribute('href');
+        $assert(
+            $href !== null && ($args($href)['s'] ?? null) === $search,
+            'Native sorting, pagination and approval status links keep plus and ampersand in the same search term.',
+        );
+    }
+    $legacyId = 'legacy+approval&key=value';
+    $assert(
+        ($args(McpAccess::url($editor, 'actions', ['on_my_behalf_connection' => $legacyId]))
+            ['on_my_behalf_connection'] ?? null) === $legacyId,
+        'A legacy approval ID remains one exact query parameter.',
     );
     [$outsideEditor] = $open($view + ['s' => $unreviewed]);
     $assert(

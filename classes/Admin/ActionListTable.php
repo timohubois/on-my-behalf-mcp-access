@@ -222,19 +222,15 @@ final class ActionListTable extends WP_List_Table
 
     public function url(): string
     {
-        return add_query_arg($this->query, $this->baseUrl());
+        return $this->navigationUrl($this->query);
     }
 
-    private function baseUrl(): string
+    private function navigationUrl(array $query): string
     {
         if (!$this->editable) {
-            return McpAccess::url($this->userId, 'abilities');
+            return McpAccess::url($this->userId, 'abilities', $query);
         }
-        return add_query_arg(
-            'on_my_behalf_connection',
-            $this->grantId,
-            McpAccess::url($this->userId, 'actions'),
-        );
+        return McpAccess::url($this->userId, 'actions', ['on_my_behalf_connection' => $this->grantId] + $query);
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Required WP_List_Table override.
@@ -286,12 +282,10 @@ final class ActionListTable extends WP_List_Table
         ];
         $query = $this->query;
         unset($query['paged']);
-        // add_query_arg() does not encode new values; keep the search intact when switching views.
-        $query = array_map(static fn(string|int $value): string => rawurlencode((string) $value), $query);
         $links = [];
         foreach ($items as $view => [$label, $count]) {
             $links[$view] = [
-                'url' => add_query_arg(['on_my_behalf_status' => $view] + $query, $this->baseUrl()),
+                'url' => $this->navigationUrl(['on_my_behalf_status' => $view] + $query),
                 'label' => esc_html($label) . ' <span class="count">(' .
                     esc_html(number_format_i18n($count)) . ')</span>',
                 'current' => $view === $this->query['on_my_behalf_status'],
@@ -346,7 +340,7 @@ final class ActionListTable extends WP_List_Table
                 $query['on_my_behalf_status'] = $view;
             }
             $links[$view] = [
-                'url' => add_query_arg($query, $this->baseUrl()),
+                'url' => $this->navigationUrl($query),
                 'label' =>
                     esc_html($label) .
                     ' <span class="count">(' .
@@ -594,11 +588,7 @@ final class ActionListTable extends WP_List_Table
                 return parent::handle_row_actions($item, $column_name, $primary);
             }
             $grants = $context;
-            $url = add_query_arg(
-                'on_my_behalf_ability',
-                $item->get_name(),
-                McpAccess::url($this->userId, 'applications'),
-            );
+            $url = McpAccess::url($this->userId, 'applications', ['on_my_behalf_ability' => $item->get_name()]);
             $label = __('View approvals', 'on-my-behalf-mcp-access');
             /* translators: %s: ability label. */
             $accessible = sprintf(__('View approvals for %s', 'on-my-behalf-mcp-access'), $item->get_label());
@@ -606,11 +596,9 @@ final class ActionListTable extends WP_List_Table
                 if (!isset($this->approvalCandidates[$item->get_name()])) {
                     return parent::handle_row_actions($item, $column_name, $primary);
                 }
-                $url = add_query_arg(
-                    'on_my_behalf_choose_ability',
-                    $item->get_name(),
-                    McpAccess::url($this->userId, 'applications'),
-                );
+                $url = McpAccess::url($this->userId, 'applications', [
+                    'on_my_behalf_choose_ability' => $item->get_name(),
+                ]);
                 $label = __('Choose an application', 'on-my-behalf-mcp-access');
                 $accessible = sprintf(
                     /* translators: %s: ability label. */
@@ -624,10 +612,9 @@ final class ActionListTable extends WP_List_Table
                     $grant,
                     $this->applications['clients'][$grant['client_id']],
                 );
-                $url = add_query_arg(
-                    ['on_my_behalf_connection' => $grant['id'], 's' => $item->get_name()],
-                    McpAccess::url($this->userId, 'actions'),
-                );
+                $url = McpAccess::url($this->userId, 'actions', [
+                    'on_my_behalf_connection' => $grant['id'], 's' => $item->get_name(),
+                ]);
                 $accessible = sprintf(
                     /* translators: 1: ability label, 2: application name, 3: complete approval reference. */
                     __('Manage access for %1$s: %2$s (approval %3$s)', 'on-my-behalf-mcp-access'),

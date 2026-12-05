@@ -66,7 +66,7 @@ final class McpAccess
         }
     }
 
-    public static function url(int $userId, string $view = ''): string
+    public static function url(int $userId, string $view = '', array $navigation = []): string
     {
         if (!Approvals::canManage($userId)) {
             return '';
@@ -79,6 +79,8 @@ final class McpAccess
         if (in_array($view, self::VIEWS, true)) {
             $query['view'] = $view;
         }
+        // add_query_arg() does not encode new values. Preserve each exact approval ID and search term.
+        $query = array_map(static fn(string|int $value): string => rawurlencode((string) $value), $query + $navigation);
         return add_query_arg($query, admin_url($parent));
     }
 
@@ -378,7 +380,7 @@ final class McpAccess
         $canConnect = $setupAvailable && UserAccess::isAvailable($user);
         echo '<div class="wrap on-my-behalf-admin" id="on-my-behalf-access">';
         if ($this->view === 'actions') {
-            $back = add_query_arg($this->applicationFilters, self::url($user->ID, 'applications'));
+            $back = self::url($user->ID, 'applications', $this->applicationFilters);
             echo '<p class="on-my-behalf-back"><a href="' .
                 esc_url($back) .
                 '">' .
@@ -606,12 +608,7 @@ final class McpAccess
 
     private static function actionUrl(int $id, string $grantId, array $navigation = []): string
     {
-        // add_query_arg() does not encode new values. Keep exact legacy IDs and search text as one value each.
-        $query = array_map(
-            static fn(string|int $value): string => rawurlencode((string) $value),
-            ['on_my_behalf_connection' => $grantId] + $navigation,
-        );
-        return add_query_arg($query, self::url($id, 'actions'));
+        return self::url($id, 'actions', ['on_my_behalf_connection' => $grantId] + $navigation);
     }
 
     private function updateAccess(array $post): array|\WP_Error
