@@ -969,7 +969,8 @@ try {
         );
     }
     $updates = [];
-    $invalid_value = $run_save([$top['key'] => ['row-0' => ['acf_fc_layout' => 'article', $top_text => '']]]);
+    $incomplete = [$top['key'] => ['row-0' => ['acf_fc_layout' => 'article', $top_text => '']]];
+    $invalid_value = $run_save($incomplete, ['post_status' => 'publish']);
     $assert(
         is_wp_error($invalid_value)
             && 'on_my_behalf_acf_validation' === $invalid_value->get_error_code()
@@ -977,7 +978,15 @@ try {
                 $invalid_value->get_error_data()['errors'][0]['input'],
         'A valid layout with a missing required value still returns the native ACF field error.',
     );
-    $assert([] === $updates && $saved_state === $state(), 'Native value denial also precedes writes.');
+    $assert([] === $updates && $saved_state === $state(), 'Native publication validation precedes writes.');
+
+    $updates = [];
+    $draft_value = $ok($run_save($incomplete));
+    $assert(
+        $draft_value['acf_save_post_result'] === true && $draft_value['post']['post_status'] === 'draft'
+            && '' === get_post_meta($save_id, $top['name'] . '_0_text', true) && $updates === $native_sequence,
+        'The same incomplete values are saved to the draft via the native save sequence.',
+    );
 
     $updates = [];
     $ok(

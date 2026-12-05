@@ -171,21 +171,20 @@ final class SaveFields
     {
         return implode(' ', [
             __(
-                'Validate and save complete selected ACF roots, with optional WordPress post fields.',
+                'Save complete selected ACF roots, with optional WordPress post fields.',
                 'on-my-behalf-mcp-access',
             ),
 
             __('Omitted roots and post fields are not sent as changes.', 'on-my-behalf-mcp-access'),
             __('Native normalization and hooks may still affect their values.', 'on-my-behalf-mcp-access'),
-            __(
-                'You can save editable values on attachments, but not ACF’s internal field definitions.',
-                'on-my-behalf-mcp-access',
-            ),
+            __('Only posts and pages are supported.', 'on-my-behalf-mcp-access'),
+            __('Draft saves skip ACF value validation, like Save Draft in WordPress.', 'on-my-behalf-mcp-access'),
 
             __('Returns the native save result, complete read-back and observed revisions.', 'on-my-behalf-mcp-access'),
             __('This is not a transaction and does not report individual field receipts.', 'on-my-behalf-mcp-access'),
 
-            __('Native hooks can affect related records, and advisory locks still apply.', 'on-my-behalf-mcp-access'),
+            __('Native ACF relationships and hooks can affect related records.', 'on-my-behalf-mcp-access'),
+            __('Advisory locks still apply.', 'on-my-behalf-mcp-access'),
             __('Inspect the saved state if a save is partial or uncertain.', 'on-my-behalf-mcp-access'),
             __('Do not automatically retry.', 'on-my-behalf-mcp-access'),
         ]);
@@ -249,9 +248,16 @@ final class SaveFields
                 acf_set_form_data('post_id', $id);
                 acf_set_form_data('screen', 'post');
                 acf_reset_validation_errors();
-                $GLOBALS['post'] = get_post($id);
-
-                $post_data = PostWrites::preparePost($input, get_post($id));
+                $post = get_post($id);
+                if (!$post instanceof WP_Post) {
+                    return new WP_Error(
+                        'on_my_behalf_forbidden',
+                        __('You may not save fields on this post.', 'on-my-behalf-mcp-access'),
+                        ['status' => 403],
+                    );
+                }
+                $GLOBALS['post'] = $post;
+                $post_data = PostWrites::preparePost($input, $post);
                 if (is_wp_error($post_data)) {
                     return $post_data;
                 }
@@ -267,7 +273,9 @@ final class SaveFields
                 );
                 $_POST = $form_data;
                 $_REQUEST = $form_data;
-                if (!acf_validate_save_post(false)) {
+                // The native ACF editor skips value validation on Save Draft.
+                $status = $post_data['post_status'] ?? $post->post_status;
+                if (!in_array($status, ['draft', 'auto-draft'], true) && !acf_validate_save_post(false)) {
                     $errors = acf_get_validation_errors();
                     return new WP_Error(
                         'on_my_behalf_acf_validation',

@@ -238,6 +238,14 @@ try {
                     'label' => 'Omitted root',
                     'type' => 'text',
                 ],
+                [
+                    'key' => 'field_mcp_write_cross_link',
+                    'name' => 'mcp_write_cross_link',
+                    'label' => 'Bidirectional relationship',
+                    'type' => 'relationship',
+                    'bidirectional' => 1,
+                    'bidirectional_target' => ['field_mcp_write_cross_link'],
+                ],
             ],
             'location' => [[['param' => 'post_type', 'operator' => '==', 'value' => 'page']]],
         ]);
@@ -280,6 +288,22 @@ try {
             $assert(
                 ['Saved selected root'] === $seen_after_save,
                 'Final native after-insert hooks run once, after the selected ACF values are saved.',
+            );
+            add_filter('acf/is_trusted_save_context', '__return_false');
+            try {
+                $related = $call('save-acf-fields', [
+                    'post_id' => $acf_id,
+                    'fields' => ['field_mcp_write_cross_link' => [$id]],
+                ]);
+            } finally {
+                remove_filter('acf/is_trusted_save_context', '__return_false');
+            }
+            $assert(
+                $related['acf_save_post_result'] === true
+                    && array_map('intval', (array) get_field('field_mcp_write_cross_link', $acf_id, false)) === [$id]
+                    && array_map('intval', (array) get_field('field_mcp_write_cross_link', $id, false)) === [$acf_id]
+                    && get_field('field_mcp_write_dates', $acf_id, false) === 'Saved selected root',
+                'The selected relationship and native back-reference save without changing the omitted root.',
             );
             $call('trash-post', ['post_id' => $acf_id]);
             $trashed = get_post($acf_id)->to_array();

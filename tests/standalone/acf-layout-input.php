@@ -27,7 +27,7 @@ namespace OnMyBehalf\Utils {
 
         public static function checkSaveStatus(?\WP_Post $post): ?\WP_Error
         {
-            // Layout tests use editable drafts; native tests cover the Trash boundary.
+            // Native tests cover the Trash boundary.
             return null;
         }
     }
