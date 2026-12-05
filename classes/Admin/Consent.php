@@ -120,6 +120,8 @@ final class Consent
                     $record = self::pendingConsent($store, $repository, $tx);
                     $params = Server::validateAuthorizationParameters($record['params']);
                     $auth = $server->validateAuthorizationRequest(Server::request(query: $params));
+                    // League trims query parameters; state is an opaque value bound to this consent.
+                    $auth->setState($params['state']);
                     header('Content-Security-Policy: ' . self::consentPolicy($params['redirect_uri']), false);
                     $auth->setUser(new User(get_current_user_id()));
 

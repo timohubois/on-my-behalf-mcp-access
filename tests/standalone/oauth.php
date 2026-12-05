@@ -2929,9 +2929,10 @@ try {
     }
     // Invoke the production consent POST with native-session doubles, intercepting only its final redirect.
     $consentTx = str_repeat('d', 64);
+    $boundState = ' abc+123 & value ';
     $consentRecord = [
         'identity' => Runtime::identity($store),
-        'params' => $params,
+        'params' => array_replace($params, ['state' => $boundState]),
         'user_id' => 7,
         'session' => hash('sha256', wp_get_session_token()),
         'used' => false,
@@ -2941,6 +2942,7 @@ try {
     $consentPost = [
         'transaction' => $consentTx,
         '_wpnonce' => 'valid-on_my_behalf_consent_' . $consentTx,
+        'state' => 'ignored-form-state',
     ];
     $beforeDecision = [$store->rows('grant'), $store->rows('code'), $GLOBALS['oauth_test_db']->writes ?? null];
     $invalidPosts = [
@@ -2997,6 +2999,10 @@ try {
         'A native logged-in reader can consent despite old account/global saved-off state',
     );
     parse_str(wp_parse_url($GLOBALS['consent_redirect'], PHP_URL_QUERY), $consentResult);
+    verify(
+        ($consentResult['state'] ?? null) === $boundState,
+        'Approval echoes the exact server-bound state, including whitespace, and ignores a submitted form value',
+    );
     $consentPayload = $decryptCredential($consentResult['code']);
     $consentCode = $store->get('code', $consentPayload['auth_code_id']);
     $consented = $store->get('grant', $consentCode['grant_id']);
@@ -3153,8 +3159,8 @@ try {
     verify(
         ($deniedConsent['error'] ?? null) === 'access_denied'
             && !isset($deniedConsent['code'])
-            && $deniedConsent['state'] === $params['state'],
-        'Native consent denial returns the real League denial with bound state and no code',
+            && ($deniedConsent['state'] ?? null) === $boundState,
+        'Native consent denial returns the real League denial with exact whitespace in state and no code',
     );
     verify(
         $store->rows('grant') === $beforeDenial && $store->get('consent', $denyTx)['used'],
@@ -3202,7 +3208,7 @@ try {
         parse_str(wp_parse_url($GLOBALS['consent_redirect'], PHP_URL_QUERY), $cancelled);
         verify(
             ($cancelled['error'] ?? null) === 'access_denied'
-                && ($cancelled['state'] ?? null) === $params['state']
+                && ($cancelled['state'] ?? null) === $boundState
                 && !array_key_exists('code', $cancelled),
             'Cancel returns the exact League denial and bound state without an authorization code: ' . $case,
         );

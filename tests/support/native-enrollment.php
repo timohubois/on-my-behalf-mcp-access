@@ -59,7 +59,7 @@ $request = static function (
 
 $callback = $issuer . '/fixture-client-callback'; // Capture, but do not follow the callback response.
 $verifier = bin2hex(random_bytes(32));
-$state = bin2hex(random_bytes(24));
+$state = ' ' . bin2hex(random_bytes(24)) . '+ & ';
 $resource = Server::resource();
 [$body] = $request(Server::registrationUrl(), wp_json_encode([
     'client_name' => 'Disposable integration client',
@@ -74,7 +74,7 @@ $authorize = add_query_arg([
     'response_type' => 'code',
     'scope' => 'mcp',
     'resource' => $resource,
-    'state' => $state,
+    'state' => rawurlencode($state),
     'code_challenge_method' => 'S256',
     'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
 ], Server::authorizationUrl());
@@ -154,7 +154,10 @@ $input['decision'] = 'approve';
 [, $return] = $request($form->getAttribute('action'), $input, 302);
 $assert(str_starts_with($return, $callback . '?'), 'Consent returns only to the client’s registered callback.');
 parse_str(wp_parse_url($return, PHP_URL_QUERY) ?? '', $returned);
-$assert(($returned['state'] ?? null) === $state && isset($returned['code']), 'The callback preserves OAuth state.');
+$assert(
+    ($returned['state'] ?? null) === $state && isset($returned['code']),
+    'The callback preserves exact OAuth state, including surrounding whitespace and URL delimiters.',
+);
 // OAuth token exchanges are not a browser-cookie request.
 $cookies = [];
 [$body] = $request(Server::tokenUrl(), [
