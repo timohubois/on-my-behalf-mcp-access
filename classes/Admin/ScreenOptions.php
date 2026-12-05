@@ -31,6 +31,16 @@ final class ScreenOptions
         if (in_array($view, ['abilities', 'actions'], true)) {
             $screen->id .= '-' . $view;
         }
+        if ($view === 'abilities' && current_user_can('manage_options')) {
+            add_filter(
+                'default_hidden_columns',
+                static fn(array $columns, WP_Screen $current): array => $current === $screen
+                    ? array_merge($columns, ['required-capabilities'])
+                    : $columns,
+                10,
+                2,
+            );
+        }
     }
 
     public function perPage(mixed $status, string $option, mixed $value): int|false

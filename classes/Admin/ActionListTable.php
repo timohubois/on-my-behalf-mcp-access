@@ -250,6 +250,9 @@ final class ActionListTable extends WP_List_Table
             $columns['status'] = __('Status', 'on-my-behalf-mcp-access');
         } else {
             $columns['applications'] = __('Your approvals', 'on-my-behalf-mcp-access');
+            if (current_user_can('manage_options')) {
+                $columns['required-capabilities'] = __('Required capabilities', 'on-my-behalf-mcp-access');
+            }
         }
         return $columns + [
             'description' => __('Description', 'on-my-behalf-mcp-access'),
@@ -513,6 +516,20 @@ final class ActionListTable extends WP_List_Table
         }
         if ($column_name === 'status') {
             $this->renderStatus($item);
+            return;
+        }
+        if ($column_name === 'required-capabilities') {
+            $required = $item->get_required_capabilities();
+            if ($required === []) {
+                esc_html_e('None declared', 'on-my-behalf-mcp-access');
+                return;
+            }
+            foreach (array_values($required) as $index => $capability) {
+                if ($index > 0) {
+                    echo ', ';
+                }
+                echo '<code>' . esc_html($capability) . '</code>';
+            }
             return;
         }
         if ($column_name === 'description') {

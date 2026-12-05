@@ -610,6 +610,42 @@ try {
             && get_hidden_columns($savedEditor) === ['description'],
         'Native Options saves survive reopening independently, and editor preferences follow the view, not a grant.',
     );
+    $column = 'required-capabilities';
+    $options = $respond(static fn() => $savedCatalog->render_screen_options());
+    $assert(
+        $dom($options['html'])->query('//input[@id="' . $column . '-hide"]')->length === 0
+            && $browse->query('//thead/tr/th[@id="' . $column . '"]')->length === 0,
+        'Editors have no Required capabilities column or Screen Options toggle.',
+    );
+    wp_set_current_user($admin);
+    $preference = 'manageusers_page_' . $slug . '-abilitiescolumnshidden';
+    try {
+        [$adminCatalog, $adminScreen] = $open($catalogQuery + ['s' => $upload]);
+        $options = $dom($respond(static fn() => $adminScreen->render_screen_options())['html']);
+        $assert(
+            $options->query('//input[@id="' . $column . '-hide" and not(@checked)]')->length === 1
+                && $adminCatalog->query('//thead/tr/th[@id="' . $column . '" and contains(@class, " hidden")]')
+                    ->length === 1
+                && in_array($column, get_hidden_columns($adminScreen), true)
+                && $adminCatalog->query($abilityRow($upload) . '//td[@data-colname="Required capabilities"]/code')
+                    ->item(0)?->textContent === 'upload_files',
+            'The catalog exposes the declared native capability in an initially hidden column for administrators.',
+        );
+        // Core receives the complete hidden list. Hiding only Category enables Required capabilities.
+        $saveColumns($adminScreen, 'category');
+        [$enabled, $enabledScreen] = $open($catalogQuery + ['s' => $write]);
+        $assert(
+            get_hidden_columns($enabledScreen) === ['category']
+                && $enabled->query('//thead/tr/th[@id="' . $column . '" and not(contains(@class, " hidden"))]')
+                    ->length === 1
+                && $enabled->query($abilityRow($write) . '//td[@data-colname="Required capabilities"]')
+                    ->item(0)?->textContent === 'None declared',
+            'The admin’s native preference survives reopening, and callback-only abilities say None declared.',
+        );
+    } finally {
+        delete_user_meta($admin, $preference);
+        wp_set_current_user($editor);
+    }
     $setRequest(admin_url('profile.php'), [], [
         'wp_screen_options' => ['option' => 'on_my_behalf_approvals_per_page', 'value' => '2'],
         'screenoptionnonce' => wp_create_nonce('screen-options-nonce'),
