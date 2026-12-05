@@ -86,7 +86,7 @@ install_site() {
       "ini_set('zend.exception_ignore_args', '1');"
     php -r 'foreach (["AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY", "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT"] as $key) { printf("define(%s, %s);\n", var_export($key, true), var_export(bin2hex(random_bytes(32)), true)); }'
   } | wp_site config create --dbname="$name" --dbuser=root --dbhost="localhost:$socket" \
-    --skip-salts --skip-check --extra-php --quiet
+    --dbcharset=utf8mb4 --dbcollate=utf8mb4_swedish_ci --skip-salts --skip-check --extra-php --quiet
   password=$(php -r 'echo bin2hex(random_bytes(24));')
   wp_site core install --url=https://on-my-behalf.test --title='Disposable integration fixture' \
     --admin_user=fixtureadmin --admin_email=fixture@example.test --admin_password="$password" --skip-email --quiet
@@ -131,6 +131,10 @@ check post-trash --exec='define("EMPTY_TRASH_DAYS", 0);'
 # Check default uninitialized discovery above; use real activation with an admin for the admin flows below.
 wp_site plugin deactivate on-my-behalf-mcp-access --quiet
 wp_site --user=fixtureadmin plugin activate on-my-behalf-mcp-access --quiet
+collation=$(mariadb --no-defaults --socket="$socket" -u root --batch --skip-column-names -e \
+  "SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA='block' AND TABLE_NAME='wp_on_my_behalf_oauth'")
+[[ "$collation" == utf8mb4_swedish_ci ]]
+printf 'Fresh OAuth table uses the configured WordPress collation: %s\n' "$collation"
 check admin-access
 
 install_site fields
@@ -159,6 +163,17 @@ wp_site config set ON_MY_BEHALF_ORIGIN "$origin" --quiet
 wp_site option update home "$origin" --quiet
 wp_site option update siteurl "$origin" --quiet
 wp_site plugin deactivate on-my-behalf-mcp-access --quiet
+# The fields fixture starts with the submitted build's table and keeps it through native enrollment.
+mariadb --no-defaults --socket="$socket" -u root fields <<'SQL'
+CREATE TABLE wp_on_my_behalf_oauth (
+    kind varchar(16) NOT NULL,
+    id varchar(128) NOT NULL,
+    data longtext NOT NULL,
+    expires bigint unsigned NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind,id),
+    KEY expires (expires)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+SQL
 wp_site --user=fixtureadmin plugin activate on-my-behalf-mcp-access --quiet
 mkdir "$site/wp-content/mu-plugins"
 # Core update polling is unrelated to these offline requests; leave all authorization hooks intact.
@@ -220,6 +235,10 @@ for test in dependencies agent-interface wordpress-writes; do
   check "$test"
 done
 check_approved no
+collation=$(mariadb --no-defaults --socket="$socket" -u root --batch --skip-column-names -e \
+  "SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA='fields' AND TABLE_NAME='wp_on_my_behalf_oauth'")
+[[ "$collation" == utf8mb4_unicode_ci ]]
+printf 'Existing OAuth table kept %s through setup, enrollment and MCP requests.\n' "$collation"
 
 # Run in a fresh WP-CLI process so the real Adapter sees the filter before it registers anything.
 no_default="$site/wp-content/mu-plugins/on-my-behalf-no-default-adapter.php"

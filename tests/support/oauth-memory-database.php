@@ -4,27 +4,50 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/standalone-database.php';
+
 // phpcs:disable PSR1.Classes.ClassDeclaration -- Keep the related class doubles together, including WordPress globals.
 
-// phpcs:ignore Squiz.Classes.ValidClassName.NotCamelCaps -- This double uses the original API class name and namespace.
-class wpdb
+abstract class OAuthFixtureDB extends wpdb
 {
-    public string $options = 'memory_only_options';
-    public string $prefix = 'test_';
-    public string $dbhost = DB_HOST;
-    public string $dbname = DB_NAME;
-    public string $dbuser = DB_USER;
+    public function __construct()
+    {
+        parent::__construct(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $this->prefix = 'test_';
+    }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function suppress_errors($suppress = true): bool
+    public function get_var($sql = null, $x = 0, $y = 0): mixed
     {
-        return true;
+        return $this->readValue($sql);
     }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
+    public function get_row($sql = null, $format = OBJECT, $y = 0): mixed
+    {
+        return $this->readRow($sql, $format);
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
+    public function get_results($sql = null, $format = OBJECT): array
+    {
+        return $this->readRows($sql, $format);
+    }
+
+    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
+    public function get_col($sql = null, $x = 0): array
+    {
+        return $this->readColumn($sql);
+    }
+
+    abstract protected function readValue(string $sql): mixed;
+    abstract protected function readRow(string $sql, string $format): mixed;
+    abstract protected function readRows(string $sql, string $format): array;
+    abstract protected function readColumn(string $sql): array;
 }
 
-final class OAuthTestDB extends wpdb
+final class OAuthTestDB extends OAuthFixtureDB
 {
-    public string $last_error = '';
     public array $rows = [];
     public bool $tablePresent = true;
     public string $engine = 'InnoDB';
@@ -40,7 +63,7 @@ final class OAuthTestDB extends wpdb
     public int $starts = 0;
     public int $commits = 0;
     public int $schemaQueries = 0;
-    public array $queries = [];
+    public $queries = [];
     public $writeFilter = null;
     public $beforeTransaction = null;
     public $beforeLock = null;
@@ -144,8 +167,7 @@ final class OAuthTestDB extends wpdb
         return 1;
     }
 
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_var($sql): string
+    protected function readValue(string $sql): string
     {
         [$query] = json_decode($sql, true, 32, JSON_THROW_ON_ERROR);
         $this->queries[] = $query;
@@ -159,8 +181,7 @@ final class OAuthTestDB extends wpdb
         return '1';
     }
 
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_row($sql, $format = null): array|object|null
+    protected function readRow(string $sql, string $format): array|object|null
     {
         [$query, $args] = json_decode($sql, true, 32, JSON_THROW_ON_ERROR);
         $this->queries[] = $query;
@@ -177,8 +198,7 @@ final class OAuthTestDB extends wpdb
             ($this->rows[$args[1] . ':' . $args[2]] ?? null);
     }
 
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_results($sql, $format = null): array
+    protected function readRows(string $sql, string $format): array
     {
         [$query, $args] = json_decode($sql, true, 32, JSON_THROW_ON_ERROR);
         $this->queries[] = $query;
@@ -240,8 +260,7 @@ final class OAuthTestDB extends wpdb
         return array_values($rows);
     }
 
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_col($sql): array
+    protected function readColumn(string $sql): array
     {
         [, $args] = json_decode($sql, true, 32, JSON_THROW_ON_ERROR);
         $this->last_error = '';
@@ -255,7 +274,7 @@ final class OAuthTestDB extends wpdb
         );
     }
 
-    public function replace($table, $record): int|false
+    public function replace($table, $record, $format = null): int|false
     {
         ++$this->writes;
         if ($this->replaceFailure) {
@@ -269,19 +288,60 @@ final class OAuthTestDB extends wpdb
     }
 }
 
-class OAuthAdminDB extends wpdb
+class OAuthAdminDB extends OAuthFixtureDB
 {
-    public string $last_error = '';
+    private OAuthFixtureDB $backing;
 
     public function __construct(...$ignored)
     {
+        parent::__construct();
+        $this->backing = $GLOBALS['oauth_test_db'];
     }
 
-    public function __call($method, $arguments): mixed
+    public function prepare($sql, ...$args): string
     {
-        $backing = $GLOBALS['oauth_test_db'];
-        $result = $backing->$method(...$arguments);
-        $this->last_error = $backing->last_error;
+        return $this->backing->prepare($sql, ...$args);
+    }
+
+    public function query($sql): int|false
+    {
+        $result = $this->backing->query($sql);
+        $this->last_error = $this->backing->last_error;
+        return $result;
+    }
+
+    protected function readValue(string $sql): mixed
+    {
+        $result = $this->backing->readValue($sql);
+        $this->last_error = $this->backing->last_error;
+        return $result;
+    }
+
+    protected function readRow(string $sql, string $format): mixed
+    {
+        $result = $this->backing->readRow($sql, $format);
+        $this->last_error = $this->backing->last_error;
+        return $result;
+    }
+
+    protected function readRows(string $sql, string $format): array
+    {
+        $result = $this->backing->readRows($sql, $format);
+        $this->last_error = $this->backing->last_error;
+        return $result;
+    }
+
+    protected function readColumn(string $sql): array
+    {
+        $result = $this->backing->readColumn($sql);
+        $this->last_error = $this->backing->last_error;
+        return $result;
+    }
+
+    public function replace($table, $record, $format = null): int|false
+    {
+        $result = $this->backing->replace($table, $record, $format);
+        $this->last_error = $this->backing->last_error;
         return $result;
     }
 
@@ -298,4 +358,4 @@ class OAuthAdminDB extends wpdb
 
 class_alias(OAuthAdminDB::class, 'OnMyBehalf\OAuth\Database');
 
-$GLOBALS['wpdb'] = new wpdb();
+$GLOBALS['wpdb'] = standaloneDatabase('test_', 'memory_only_options');

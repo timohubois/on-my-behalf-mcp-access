@@ -21,7 +21,6 @@ define('DB_NAME', 'mock-only');
 define('DB_USER', 'mock-only');
 define('DB_PASSWORD', 'mock-only');
 define('DB_HOST', 'mock-only');
-define('ARRAY_A', 'ARRAY_A');
 define('HOUR_IN_SECONDS', 3600);
 $credentialCase = '';
 require __DIR__ . '/../support/oauth-options-fixture.php';

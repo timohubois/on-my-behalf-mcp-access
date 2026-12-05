@@ -141,9 +141,9 @@ final class Store
                 expires bigint unsigned NOT NULL DEFAULT 0,
                 PRIMARY KEY (kind,id),
                 KEY expires (expires)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ) ENGINE=InnoDB',
                     $this->table,
-                ),
+                ) . ' ' . $wpdb->get_charset_collate(),
             ),
         );
         $this->assertTable();

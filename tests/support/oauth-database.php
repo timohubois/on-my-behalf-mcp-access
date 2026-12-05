@@ -7,10 +7,8 @@ declare(strict_types=1);
 // phpcs:disable WordPress.DB.RestrictedClasses.mysql__PDO -- Use PDO for the socket-only fixture database behind the wpdb double.
 
 // phpcs:ignore PSR1.Classes.ClassDeclaration.MissingNamespace -- This double uses the original API class name and namespace.
-final class OAuthNativeDB extends wpdb
+final class OAuthNativeDB extends OAuthFixtureDB
 {
-    public string $prefix = 'test_';
-    public string $last_error = '';
     public PDO $pdo;
     /** Attempted data-changing statements, including failed/rolled-back writes; not DDL or transaction control. */
     public int $writes = 0;
@@ -18,13 +16,14 @@ final class OAuthNativeDB extends wpdb
     private string $database;
     public function __construct(string $socket)
     {
+        parent::__construct();
         if (!str_starts_with($socket, '/tmp/on-my-behalf-oauth-db.')) {
             throw new RuntimeException('Only the owned test socket is allowed.');
         }
         $this->socket = $socket;
         $this->database = 'on_my_behalf_test_' . bin2hex(random_bytes(8));
         $this->pdo = $this->connect();
-        $this->pdo->exec('CREATE DATABASE `' . $this->database . '`');
+        $this->pdo->exec('CREATE DATABASE `' . $this->database . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
         $this->reconnect();
     }
     private function connect(): PDO
@@ -42,7 +41,8 @@ final class OAuthNativeDB extends wpdb
     {
         $this->pdo->exec('DROP DATABASE `' . $this->database . '`');
     }
-    public function prepare(string $sql, ...$args): string
+
+    public function prepare($sql, ...$args): string
     {
         // Credential option stand-ins stay in memory, separate from real OAuth-table SQL.
         if (str_contains($sql, 'option_value')) {
@@ -62,7 +62,7 @@ final class OAuthNativeDB extends wpdb
             $sql,
         );
     }
-    public function query(string $sql): int|false
+    public function query($sql): int|false
     {
         $this->last_error = '';
         if (str_starts_with($sql, '[')) {
@@ -90,13 +90,11 @@ final class OAuthNativeDB extends wpdb
         }
         return $this->pdo->exec($sql);
     }
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_var(string $sql): mixed
+    protected function readValue(string $sql): mixed
     {
         return $this->pdo->query($sql)->fetchColumn();
     }
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_row(string $sql, $format = null): mixed
+    protected function readRow(string $sql, string $format): mixed
     {
         $row = $this->pdo->query($sql)->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
@@ -104,8 +102,7 @@ final class OAuthNativeDB extends wpdb
         }
         return $format === ARRAY_A ? $row : (object) $row;
     }
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_results(string $sql, $format = null): array
+    protected function readRows(string $sql, string $format): array
     {
         if (str_starts_with($sql, '[')) {
             [$query, $args] = json_decode($sql, true, 512, JSON_THROW_ON_ERROR);
@@ -119,12 +116,11 @@ final class OAuthNativeDB extends wpdb
         $this->last_error = '';
         return $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the API name exercised by the test double.
-    public function get_col(string $sql): array
+    protected function readColumn(string $sql): array
     {
         return $this->pdo->query($sql)->fetchAll(PDO::FETCH_COLUMN);
     }
-    public function replace(string $table, array $row): int
+    public function replace($table, $row, $format = null): int
     {
         ++$this->writes;
         $statement = $this->pdo->prepare(

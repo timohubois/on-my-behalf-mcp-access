@@ -67,7 +67,6 @@ define('DB_PASSWORD', 'mock-only');
 define('DB_HOST', 'mock-only');
 // Retired site constants must not trigger file access, imports or provisioning branches.
 define('ON_MY_BEHALF_OAUTH_KEY_DIR', $directory . '/nonexistent-retired-key-directory');
-define('ARRAY_A', 'ARRAY_A');
 define('HOUR_IN_SECONDS', 3600);
 define('DAY_IN_SECONDS', 86400);
 function wp_salt($scheme)
@@ -521,7 +520,7 @@ try {
     }
     if ($GLOBALS['oauth_test_db'] instanceof OAuthTestDB) {
         $native = $GLOBALS['wpdb'];
-        $GLOBALS['wpdb'] = new class extends wpdb {
+        $GLOBALS['wpdb'] = new class (DB_USER, DB_PASSWORD, DB_NAME, DB_HOST) extends wpdb {
         };
         try {
             denied(
