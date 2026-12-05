@@ -450,12 +450,18 @@ final class McpAccess
             }
             $this->applicationAdmin?->connectionSection($user, $canConnect);
         } else {
-            $catalogGuide = $this->table?->hasCatalogViews()
-                ? __(
+            $catalogGuide = __('Browse the abilities your site offers to applications.', 'on-my-behalf-mcp-access');
+            if ($this->table?->hasCatalogViews()) {
+                $catalogGuide = __(
                     'Mine shows what your account can approve. All shows what the site offers to applications.',
                     'on-my-behalf-mcp-access',
-                )
-                : __('Browse the abilities your account can approve for applications.', 'on-my-behalf-mcp-access');
+                );
+            } elseif ($this->table !== null && !$this->table->catalogEligibilityUnavailable()) {
+                $catalogGuide = __(
+                    'Browse the abilities your account can approve for applications.',
+                    'on-my-behalf-mcp-access',
+                );
+            }
             echo '<p>' .
                 esc_html($catalogGuide) . ' ' .
                 esc_html__('Looking at an ability here does not grant access.', 'on-my-behalf-mcp-access') .
@@ -463,6 +469,15 @@ final class McpAccess
             if ($this->actionLoadError !== null) {
                 wp_admin_notice(esc_html($this->actionLoadError), ['type' => 'error']);
             } elseif ($this->table !== null) {
+                if ($this->table->catalogEligibilityUnavailable()) {
+                    wp_admin_notice(
+                        esc_html__(
+                            'WordPress could not check which abilities your account can approve.',
+                            'on-my-behalf-mcp-access',
+                        ),
+                        ['type' => 'warning'],
+                    );
+                }
                 if ($this->applicationLookupFailed) {
                     wp_admin_notice(
                         esc_html__('Application approvals could not be loaded.', 'on-my-behalf-mcp-access') . ' ' .

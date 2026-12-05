@@ -379,6 +379,9 @@ function wp_get_abilities(array $query = []): array
     if (empty($query['has_required_capabilities'])) {
         return $catalog;
     }
+    if ($GLOBALS['admin_state']['catalog_eligibility_failure'] ?? false) {
+        throw new RuntimeException('Private provider capability check failure.');
+    }
     return array_filter($catalog, static function (WP_Ability $ability): bool {
         foreach ($GLOBALS['admin_state']['required_capabilities'][$ability->get_name()] ?? [] as $capability) {
             if (!current_user_can($capability)) {

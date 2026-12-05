@@ -293,6 +293,19 @@ $assert(
     'Restoring the capability restores the choice without adding a redundant view switch.',
 );
 unset($state['required_capabilities'], $state['upload_files']);
+$state['catalog_eligibility_failure'] = true;
+[, $failureHtml, $fallback] = $render('abilities', ['on_my_behalf_status' => 'mine']);
+$assert(
+    $fallback->query('//tr[@data-on-my-behalf-action]')->length > 1
+        && $fallback->query('//input[@name="on_my_behalf_status" and @value="all"]')->length === 1
+        && $fallback->query('//ul[@class="subsubsub"] | //*[@data-on-my-behalf-unavailable]')->length === 0
+        && $fallback->query('//a[text()="Choose an application"]')->length === 0
+        && $fallback->query('//a[text()="View approvals" or text()="Manage access"]')->length > 0
+        && str_contains($failureHtml, 'WordPress could not check which abilities your account can approve.')
+        && !str_contains($failureHtml, 'Private provider capability check failure.'),
+    'A failed capability lookup keeps All and existing approval links, without guessing eligibility or offering Allow.',
+);
+unset($state['catalog_eligibility_failure']);
 $state['read'] = false;
 try {
     $render();

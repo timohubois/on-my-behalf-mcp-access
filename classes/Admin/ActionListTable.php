@@ -21,6 +21,7 @@ final class ActionListTable extends WP_List_Table
     private array $categories = [];
     private array $availableGrants = [];
     private array $approvalCandidates = [];
+    private bool $catalogEligibilityUnavailable = false;
 
     /**
      * @param array<string, WP_Ability> $catalog Complete native objects from AbilityAccess::catalog().
@@ -65,10 +66,19 @@ final class ActionListTable extends WP_List_Table
             }
         }
 
-        $this->approvalCandidates = array_intersect_key(
-            array_fill_keys(AbilityAccess::allowedAbilities($userId), true),
-            $catalog,
-        );
+        try {
+            $this->approvalCandidates = array_intersect_key(
+                array_fill_keys(AbilityAccess::allowedAbilities($userId), true),
+                $catalog,
+            );
+        } catch (\Throwable $error) {
+            if ($editable) {
+                throw $error;
+            }
+            // Availability may be unknown even though the public catalog already loaded.
+            $this->catalogEligibilityUnavailable = true;
+            $this->query['on_my_behalf_status'] = 'all';
+        }
         if ($editable) {
             // Keep saved public abilities visible even when the account can no longer approve them.
             $this->catalog = array_intersect_key(
@@ -266,9 +276,16 @@ final class ActionListTable extends WP_List_Table
         ];
     }
 
+    public function catalogEligibilityUnavailable(): bool
+    {
+        return $this->catalogEligibilityUnavailable;
+    }
+
     public function hasCatalogViews(): bool
     {
-        return !$this->editable && count($this->catalog) !== count($this->approvalCandidates);
+        return !$this->editable
+            && !$this->catalogEligibilityUnavailable
+            && count($this->catalog) !== count($this->approvalCandidates);
     }
 
     private function catalogViews(): array
@@ -460,7 +477,7 @@ final class ActionListTable extends WP_List_Table
         if ($column_name === 'title') {
             $name = $item->get_name();
             echo '<strong>' . esc_html($item->get_label()) . '</strong>';
-            if (!$this->editable && !isset($this->approvalCandidates[$name])) {
+            if (!$this->editable && !$this->catalogEligibilityUnavailable && !isset($this->approvalCandidates[$name])) {
                 echo '<p class="description on-my-behalf-ability-id" data-on-my-behalf-unavailable>' .
                     esc_html__('Unavailable', 'on-my-behalf-mcp-access') .
                     '</p>';
