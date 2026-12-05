@@ -4,7 +4,7 @@ Use the registered ability schemas and native provider APIs as the source of tru
 
 ## Native APIs
 
-Use existing MCP-exposed abilities under their original IDs. The access layer does not rewrite provider schemas or permission callbacks. Add a first-party ability only when a supported workflow needs something the registered abilities do not provide. Keep WordPress, ACF and Flynt in charge of their data and operations.
+The managed server offers MCP-exposed native abilities from WordPress and installed plugins under their original IDs. The originating provider owns its schema, data targets, and operation permissions. Exposure makes the ability a candidate for approval; it does not grant access to any application. This plugin's built-in editorial abilities use native WordPress, ACF and Flynt APIs.
 
 | Responsibility | Native API | Integration responsibility |
 | --- | --- | --- |
@@ -37,18 +37,18 @@ Use existing MCP-exposed abilities under their original IDs. The access layer do
 
 | Wrapper family | Defaults and scope decision |
 | --- | --- |
-| Content listing/search (`get-posts`) | Require one explicit UI-visible `post_type`. Omit unsupplied `s`, `paged` and `posts_per_page`; native query size, ordering, relevance and project filters apply. The returned page number uses the first-page representation `1` when omitted. |
-| URL/static-front-page lookup (`get-posts`) | Resolve with native APIs, derive the actual UI-visible type and enforce object edit permission before export. An optional `post_type` must match. Same-site validation/no fetching and the posts-index explanation remain integration boundaries. |
+| Content listing/search (`get-posts`) | Require an explicit `post_type` of `post` or `page`. Omit unsupplied `s`, `paged` and `posts_per_page`; native query size, ordering, relevance and project filters apply. The returned page number uses the first-page representation `1` when omitted. |
+| URL/static-front-page lookup (`get-posts`) | Resolve with native APIs, require an actual post or page and enforce object edit permission before export. An optional `post_type` must match. Same-site validation/no fetching and the posts-index explanation remain integration boundaries. |
 | Editable content statuses | Retain `get_post_stati(['show_in_admin_all_list' => true])` and native readable/object-edit filtering when no status is supplied. This intentionally includes editable drafts and other normal editor statuses instead of silently switching to a public-only frontend read. |
-| Media search | The operation fixes attachment type/`inherit` status; those are its target, not guessed defaults. Keep the bounded REST-style collection contract: page 1, 10 matches by default, explicit sizes 1–100, date/ID descending ordering for stable ties. Omit absent search/MIME selectors. These are documented collection choices, not claimed `WP_Query` defaults. |
-| Revision history | Derive the parent/type from `post_id`; keep parent/revision/`inherit` scope and native date/ID ordering. Keep the explicit MCP pagination policy: page 1, 10 matches by default, sizes 1–100. Core's revisions REST controller removes the usual per-page default and can return all history; bounded MCP history deliberately does not copy that behavior. Native revision support/autosave rules still apply. |
+| Media search | The operation fixes attachment type/`inherit` status. Omit unsupplied page, page size, search and MIME selectors so WordPress query settings, ordering and hooks apply. |
+| Revision history | Derive the parent/type from `post_id`; keep parent/revision/`inherit` scope and native date/ID ordering. Like native revision history, the default is unpaged; callers can specify a page size. Native revision support/autosave rules still apply. |
 | Post creation and existing-ID writes/locks/history/preview | Creation already requires `post_type`; existing IDs determine their own type. Current-user author and initial draft context match native creation/backend preparation. Updates merge existing context only for native validation/status handling, then save supplied fields without unrelated form defaults. Keep permissions, advisory locks, draft-only sharing, no permanent-delete fallback and uncertain-write handling. |
 | Signed draft preview URL | Pass the native permalink as the explicit base of `get_preview_post_link()`. The native default reapplies the current request scheme, which can downgrade an HTTPS permalink in WP-CLI. Keep native preview arguments and filters; reject a missing permalink instead of borrowing the current request URL. |
-| Attachment reads/writes | The operation itself identifies attachments; supplied IDs determine the object. Keep native edit-context records/controller validation, omitted-field preservation and bounded client-byte upload policy. Missing inputs use rejection sentinels, never ambient post/file values. |
+| Attachment reads/writes | The operation itself identifies attachments; supplied IDs determine the object. Keep native edit-context records, controller validation and omitted-field preservation. Upload takes client-supplied bytes and uses the site’s WordPress media policy. Missing inputs use rejection sentinels, never ambient post/file values. |
 | ACF reads/writes | Require native target IDs and field keys. Keep native field defaults, definitions, formatting and save handlers; empty collections/null schema represent native absence, not guessed replacement content. Use native editor context and only field groups applicable to the selected post. No synthetic example values or alternate value formats are inserted. |
-| Flynt context | Read the initialized native component registry and active theme identifiers. No invented components, layout mappings, field values or rendering fallback. |
+| Flynt context | Use the registered editorial guide and prompts, and discover layouts from applicable ACF fields. The theme-wide component registry is not in the managed catalog. |
 
-Content-write scope deliberately excludes ACF definitions using ACF's own internal-post-type registry; reads are unchanged. Generic create/update exclude attachments, while `save-acf-fields` retains editable attachment values and its documented optional post-property inputs. Explicit date updates carry native `edit_date` intent and derive a missing date counterpart only after backend translation; native validation and publication capabilities remain authoritative. These are concrete scope and scheduling-safety requirements, not a second type/defaults framework.
+Post and ACF operations are limited to posts and pages. Attachment operations use the dedicated media abilities. These collections use `WP_Query`, not REST collection routes: native query hooks apply, but filters specific to a REST route do not run. Explicit date updates carry native `edit_date` intent and derive a missing date counterpart only after backend translation; native validation and publication capabilities remain authoritative. These are concrete scope and scheduling-safety requirements, not a second type/defaults framework.
 
 Protocol/security policy is not erased by this rule. OAuth token lifetimes, exact resource/approval binding, transport restrictions, request limits and administrative preferences retain their separately documented contracts. No third-party provider's schema or behavior is rewritten to match ours. The public agent-guidance endpoint is connection/safety documentation, not the source of executable defaults.
 
@@ -76,13 +76,17 @@ Native empty schemas become null; nonempty schemas are not translated into a por
 
 ### Media reads
 
-`get-media` requires a positive attachment `id` and returns `{media}` containing the complete native attachment REST body in edit context, including links. This is not a raw postmeta export. `search-media` accepts `search`, `mime_type`, `page` and `per_page`, returning `media`, `page`, `max_num_pages` and `notes`. Counts precede per-object permission filtering, so a page can be empty.
+`get-media` requires a positive attachment `id` and returns `{media}` containing the complete native attachment REST body in edit context, including links. This is not a raw postmeta export. `search-media` accepts `search`, `mime_type`, `page` and `per_page`, returning `media`, `page`, `max_num_pages` and `notes`. Page counts precede editorial-scope and per-object permission filtering, so a page can be empty.
 
 Check native `edit_post` before preparing each attachment. Search additionally requires the attachment type's native `edit_posts`; reading does not require upload permission. Unauthorized records are never prepared.
 
 Use `WP_REST_Attachments_Controller::prepare_item_for_response()` and native REST serialization. The preparer is not an authorization method. Do not dispatch REST or invoke its permission callback merely for formatting; the posts callback can install a request-global password filter. Public `rest_get_server()` initialization allows native additional fields without temporary routes/exposure.
 
 Native preparation/metadata filters remain active. Report formatter/JSON failures rather than skipping them or returning a raw fallback. There is no remote URL fetching. Returned metadata or URLs do not prove file availability, visible pixels, suitability, asset rights or media confidentiality.
+
+### Media uploads
+
+The native attachment controller decides permissions and accepted file types, including the site’s upload filters. The ability checks decoded bytes against `wp_max_upload_size()` because files carried in MCP JSON do not pass through PHP’s normal multipart upload limit. There is no separate plugin size cap or MIME allowlist. The client, web server and PHP still limit the overall request; base64 adds about a third to the file size before JSON overhead.
 
 ### Complete responses and clients
 
@@ -92,7 +96,7 @@ Prefer `structuredContent` when provided; otherwise decode the declared text res
 
 ### Verification
 
-Standalone query regressions exercise explicit scope, omitted selectors, URL/front-page permissions and bounded media/history. Native comparisons must use actual WordPress queries and schema validation; doubles alone do not establish native behavior.
+Query regressions exercise explicit scope, omitted selectors, URL/front-page permissions and native media/history defaults. Native comparisons must use actual WordPress queries and schema validation; doubles alone do not establish native behavior.
 
 Select the relevant [native checks](../tests/native/README.md) for ACF definitions/formatting, media, permissions and isolation. Project filters and dependency combinations require their own compatibility testing, not speculative fallbacks. See [development](development.md) for execution boundaries.
 
@@ -102,18 +106,16 @@ Native APIs own capabilities, normalization, hooks and history. The bridge suppl
 
 ### Inputs and authorization
 
-- `create-post`: native UI-visible `post_type` and optional `post_title`, `post_content`, `post_excerpt`, `post_name`, `post_status`, `post_date`, `post_date_gmt`. Current author. Native create capability is required. Default status remains draft; native editable statuses are available. Attachment upload is not this operation.
-- `update-post`: authorized non-attachment `post_id` plus at least one supported native property above (not `post_type`). Native object-level edit capability is required. Omitted properties, including publication status, retain native semantics. Use the media abilities for generic attachment-property updates.
-- `save-acf-fields`: authorized `post_id`, non-empty editor-style `fields` keyed by applicable root field keys, and optional supported post properties. Children use native field keys; Flexible Content uses `acf_fc_layout`. Selected roots are explicit complete input units, not name-keyed REST-light read values or a security sandbox around native effects. Omitted roots are not replayed.
+- `create-post`: `post_type` of `post` or `page` and optional `post_title`, `post_content`, `post_excerpt`, `post_name`, `post_status`, `post_date`, `post_date_gmt`. Current author. Native create capability is required. Default status remains draft; native editable statuses are available. Attachment upload is not this operation.
+- `update-post`: authorized native post or page `post_id` plus at least one supported native property above (not `post_type`). Native object-level edit capability is required. Omitted properties, including publication status, retain native semantics. Use the media abilities for generic attachment-property updates.
+- `save-acf-fields`: authorized native post or page `post_id`, non-empty editor-style `fields` keyed by applicable root field keys, and optional supported post properties. Children use native field keys; Flexible Content uses `acf_fc_layout`. Selected roots are explicit complete input units, not name-keyed REST-light read values or a security sandbox around native effects. Omitted roots are not replayed.
 - `restore-post-revision`: authorized parent `post_id` and its native `revision_id`; entire native parent restoration, not selected-field restoration.
 
 `update-post` and `save-acf-fields` do not edit posts in Trash. Restore the post through WordPress or the separately approved `untrash-post` operation first so native Trash cleanup and hooks run.
 
-Existing schemas still reject arbitrary metadata, author/type reassignment and permanent deletion. Shared content-write guards exclude definitions identified by ACF's native internal-post-type registry; UI visibility alone does not authorize changing those definitions. Other UI-visible custom types remain subject to native capabilities, not a universal editorial/configuration classifier. Not every backend action is exposed. Internal statuses such as trash/inherit are not editable status-selector inputs. Native `_wp_translate_postdata()` performs backend capability/status normalization before low-level saving, without copied transition logic. Unsupported publishing capability can yield pending review rather than publication; the actual returned native post status is authoritative.
+Existing schemas still reject arbitrary metadata, author/type reassignment and permanent deletion. Content operations do not target attachments through generic post calls, site configuration stored as posts, ACF definitions, or custom post types; `show_ui` does not qualify a type. Not every backend action is exposed. Internal statuses such as trash/inherit are not editable status-selector inputs. Native `_wp_translate_postdata()` performs backend capability/status normalization before low-level saving, without copied transition logic. Unsupported publishing capability can yield pending review rather than publication; the actual returned native post status is authoritative.
 
 Explicit `post_date` or `post_date_gmt` inputs carry native `edit_date` intent after backend translation, so an existing floating draft is not accidentally published at the current time. A missing local/GMT counterpart is derived with native date APIs instead of retaining a stale stored counterpart. Both supplied date values retain native insert/update semantics; no independent date-consistency policy is added. With neither date supplied, no date pair or edit intent is injected. This shared preparation also applies to combined ACF saves.
-
-`save-acf-fields` retains its existing editable-attachment scope, including optional combined native post properties. Excluding attachments from generic create/update does not make every attachment mutation exclusive to the media family. Approval of ACF saving authorizes the combined operation described by that ability; field-only attachment saving is not removed.
 
 ### Execution and context
 
@@ -121,9 +123,9 @@ Explicit `post_date` or `post_date_gmt` inputs carry native `edit_date` intent a
 
 `Utils/PostWrites.php` scopes POST/GET/REQUEST/global-post state and rejects nested ability-level content writes. It reuses the native backend translator but passes only supported prepared properties to `wp_insert_post()` / `wp_update_post()` using native slashing/sanitization. Native hooks remain active. Every existing-target write checks/acquires its own advisory native lock; creation acquires after a native ID exists. Native locks are user-based, non-atomic and do not identify individual sessions.
 
-ACF saving scopes form data and validation errors, calls `acf_validate_save_post(false)` before changing post properties/acquiring the lock, then uses `wp_update_post(..., true, false)`, `acf_save_post()` and `wp_after_insert_post()`. Supported prepared post properties are present in the validation context. This explicitly validates supplied field values; it is not an emulation of every browser draft-button validation bypass. Native validation can skip omitted children and is not a publish-ready completeness validator. KSES and persistence remain native. The ordinary form handler is skipped only while this ability owns saving, avoiding a second save; no fake form nonce or REST exposure toggle.
+ACF saving scopes form data and validation errors. Draft saves skip ACF value validation, like the native Save Draft action. Other saves call `acf_validate_save_post(false)` with the prepared post properties before changing the post or acquiring the lock. Applicable root and layout checks apply to both. The write uses `wp_update_post(..., true, false)`, `acf_save_post()` and `wp_after_insert_post()`. Native validation can skip omitted children and is not a publish-ready completeness validator. KSES and persistence remain native. The ordinary form handler is skipped only while this ability owns saving, avoiding a second save; no fake form nonce or REST exposure toggle.
 
-Native bidirectional updates, taxonomy `save_terms`, attachment reparenting, same-post additional roots and add-on hooks run through their configured native handlers. Their configured native behaviour runs normally, including related-record effects. ACF/installed hooks are authoritative, not a parallel permission checker for each internal metadata write. Administrators must trust configured fields/hooks as they do in the backend.
+Configured ACF behavior, including bidirectional relationships, taxonomy `save_terms`, attachment reparenting and add-on hooks, runs through native handlers and can affect related records. ACF/installed hooks are authoritative, not a parallel permission checker for each internal metadata write. Administrators must trust configured fields/hooks as they do in the backend.
 
 Native Flexible Content control metadata is separate in `get-field.layout_meta`. Callers explicitly include `acf_fc_layout_disabled` / `acf_fc_layout_custom_label` on relevant rows to preserve those controls. Add-ons use their own native payloads. There is no invented universal add-on mapping or server-side historical-state merge.
 
@@ -147,7 +149,7 @@ Inspect persisted results, native editor save/reopen and frontend rendering wher
 
 ## Flynt
 
-`on-my-behalf/get-flynt-components` reads the initialized native Flynt component registry. Input: `{}`. Requires native `edit_theme_options`; discovery is not authorization. It never renders components or writes data.
+`on-my-behalf/get-flynt-components` is a native ability, not offered through managed MCP. It reads the initialized native Flynt component registry. Input: `{}`. Requires native `edit_theme_options`; discovery is not authorization. It never renders components or writes data.
 
 ### Registration and availability
 

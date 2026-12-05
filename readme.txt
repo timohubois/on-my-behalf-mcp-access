@@ -17,9 +17,9 @@ On My Behalf – MCP Access lets you connect an MCP application to your WordPres
 
 **Features**
 
-* Choose which MCP-exposed abilities each application can use, including eligible abilities from WordPress and other plugins. None are selected in advance.
+* Choose which MCP-enabled WordPress and plugin abilities each application can use. None are selected in advance.
 * Browse available abilities and review, change or revoke your approvals under **Users / Profile > MCP Access**.
-* Work with WordPress content, media and revision history when you allow the relevant abilities.
+* Work with WordPress posts, pages, media and revision history when you allow the relevant abilities.
 * Share a preview of a saved draft through your site's theme.
 * Work with ACF fields and Flynt editorial guidance when those integrations are available.
 
@@ -42,11 +42,11 @@ Use an MCP application that supports OAuth discovery, Dynamic Client Registratio
 
 = Do I need ACF or Flynt? =
 
-No. The built-in WordPress content abilities work without either. ACF adds field discovery and editing; Flynt adds component information and editorial guidance.
+No. The built-in WordPress content abilities work without either. ACF adds per-post field discovery and editing; Flynt adds editorial guidance for composing and editing pages.
 
 = What can an approved app see or change? =
 
-An app can use only the abilities you approve and only where your WordPress account has access. That can include private content, passwords stored on posts, and complete custom field values. Some permitted writes can publish or change live content. Only approve applications you trust, and review the result of a change before retrying it.
+An app can use only the MCP-enabled abilities you approve and only where your WordPress account and the provider allow it. The catalog depends on the site, including installed plugins. Approved abilities can expose private data or site settings and can change live content or other records if the provider allows it. Review each ability and approve only applications you trust. Our own content tools target posts, pages, eligible media, and applicable ACF fields.
 
 Revoking an approval stops later requests from that application. It does not undo changes it already made.
 

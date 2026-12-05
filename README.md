@@ -22,7 +22,7 @@ Installable packages already include the scoped libraries. A checkout or GitHub'
 
 ## Usage
 
-You can approve eligible abilities registered by WordPress and other plugins, as well as the ones On My Behalf adds. WordPress and the originating plugin still decide whether each operation is allowed.
+Approve individual tools, resources, and prompts that WordPress or an installed plugin makes available for MCP. On My Behalf also provides editing tools for posts, pages, media, and optional ACF and Flynt. WordPress and the originating provider still check your permissions for each operation.
 
 In **Setup**, use **Copy setup instructions** for your agent or **Copy address** to configure your MCP application yourself. Sign in to WordPress and select only the abilities the application needs. To allow or remove abilities later, or to revoke the connection, open **Applications**.
 

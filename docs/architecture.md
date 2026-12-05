@@ -14,6 +14,8 @@ On My Behalf – MCP Access manages application access and contributes native Wo
 
 The plugin configures server `on-my-behalf` at its advertised resource, normally `/wp-json/on-my-behalf/v1/mcp`. It leaves the Adapter's default server and other native access paths alone. There is no second ability registry, generic CRUD dispatcher, editor or revision store.
 
+An application approval selects which exact abilities an app may call. WordPress and the originating provider decide which records those abilities can target and how they run. Reuse their settings, permissions, validation and hooks rather than defining a parallel site policy. For example, MCP uploads use the site’s WordPress upload size and MIME policy, not a plugin cap or file-type list.
+
 ## Implementation layout
 
 - The **entry file** loads first-party classes and attaches activation/deactivation hooks. **`Plugin.php`** explicitly wires features, admin handlers and integrations. Startup does not open storage, check application permissions or execute abilities.
@@ -28,7 +30,7 @@ File names match classes and namespaces. Helpers do not call back into registrat
 
 ## Application access
 
-OAuth HTTP access is **native WordPress/object permission ∩ provider exposure ∩ valid exact-resource application authorization**. The provider's registered permission callback and input/object conditions remain final.
+OAuth HTTP access is **provider MCP exposure ∩ native WordPress and provider permissions ∩ valid exact-resource application approval**. The provider's registered permission callback and input/object conditions remain final.
 
 - New consent writes `policy='self-service'`, `expires=0`; exact action IDs are stored server-side.
 - An empty choice grants no actions. Newly offered actions receive no automatic approval; unavailable/private actions cannot execute even if retained in old selections.
@@ -38,9 +40,11 @@ OAuth HTTP access is **native WordPress/object permission ∩ provider exposure 
 
 On My Behalf – MCP Access HTTP requires a verified current OAuth bearer; native cookies and Application Passwords cannot substitute. Native administration/login/consent and development CLI identities remain separate, not alternate OAuth backends. Per-application restrictions do not redefine ordinary WordPress editing authority. Other REST identities and Adapter servers remain independent.
 
-`Utils/AbilityAccess` shares native eligibility and exact approved-ID intersections between administration and enforcement; it does not own setup or replace provider permissions. `catalog()` preserves complete public native `WP_Ability` objects and the Adapter's exposure resolver. `allowedAbilities()` requires an existing native reader and intersects supplied connection IDs with current offerings; null connection scope permits catalog/consent inspection, not HTTP execution without a bearer. `allows()` applies the same exact-name intersection. On My Behalf – MCP Access's integration filters listing/details and actual generic execution targets; it does not copy provider contracts or create another public exposure registry. Native `wp_ability_permission_result`, registered operation checks, Adapter integration and bounded request context prevent discovery-only policy from becoming an execution bypass.
+`Utils/AbilityAccess` reads the native registry and applies the Adapter's MCP exposure resolver to abilities from Core, this plugin, and other providers. It preserves the original `WP_Ability` objects and exact IDs. Adapter infrastructure follows separate approval rules; this plugin's theme-wide Flynt component registry is not offered on the managed endpoint. Consent and access changes offer eligible IDs; discovery, details and execution are restricted to the same current catalog and exact approval. An ability that becomes privately exposed or unavailable cannot run merely because its ID was saved.
 
-An approval covers tools, resources and prompts. HTTP listing, details and retrieval require their exact backing ability to be allowed and the provider's native checks to pass. Direct Adapter components without backing abilities aren't implicitly authorized. Registration, discovery and prompt retrieval do not approve or execute suggested tools. Trusted local STDIO uses its selected native user and is separate from HTTP OAuth.
+`Utils/EditorialContent` limits first-party content operations to native posts and pages, with media limited to unattached items or attachments associated with those types. Post-backed navigation, reusable blocks, site styles and arbitrary custom post types are outside scope. ACF operates on applicable fields on an admitted post or page. Draft preview issuance and opening both require an admitted target. Native saves can affect related records through configured ACF relationships or installed hooks; these first-party bounds restrict direct targets, not the effects of the site's code or the behavior of another provider's approved ability.
+
+An approval covers tools, resources and prompts. HTTP listing, details and retrieval require their exact backing ability to be allowed and the provider's native checks to pass. Direct Adapter components without backing abilities aren't implicitly authorized. Registration, discovery and prompt retrieval do not approve or execute suggested tools. Managed local STDIO uses its selected native user and the same provider catalog, without HTTP OAuth or shareable previews. The Adapter's separate default server and direct WordPress routes have their own permissions and do not accept managed OAuth approvals.
 
 ### Approval and consent
 
@@ -101,7 +105,7 @@ Runtime stores the credential bundle in one site-local, non-autoloaded option, `
 
 PHP Sodium encrypts the bundle with XChaCha20-Poly1305 using a 32-byte wrapping key derived with PHP's HKDF-SHA256: `AUTH_KEY` is the input key material, `AUTH_SALT` is the salt, and `on-my-behalf/oauth-keys/v1` is the domain-separation context. The encryption authenticates the storage context and version. The plaintext JSON contains `version` (integer `1`) and `keys`, whose fields are `private`, `public` and `encryption`. The RSA pair must match and be at least 3072 bits. The independent random Defuse key continues to encrypt League OAuth credentials. Key material is handled in memory. This storage uses the existing WordPress constants and database, with no key files or plugin master-key constant.
 
-The site's prefixed `on_my_behalf_oauth` InnoDB table holds clients, grants, pending consent, codes, access-token and refresh records. The `on_my_behalf_oauth_key_fingerprint` option records the original bundle's identity. The `on_my_behalf_oauth_setup_version` option records readiness.
+The site's prefixed `on_my_behalf_oauth` InnoDB table holds clients, grants, pending consent, codes, access-token and refresh records. A fresh table uses the dedicated WordPress connection's charset and collation. Setup does not alter an existing table; record identity still requires an exact byte match. The `on_my_behalf_oauth_key_fingerprint` option records the original bundle's identity. The `on_my_behalf_oauth_setup_version` option records readiness.
 
 ### Setup and retained identity
 
