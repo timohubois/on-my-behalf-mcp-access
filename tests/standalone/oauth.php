@@ -1233,10 +1233,28 @@ try {
                 fn() => $exchange(array_replace($callbackBody, ['code_verifier' => str_repeat('b', 43)])),
                 'Variable-port exception never bypasses S256',
             );
-            verify(
-                isset($exchange($callbackBody)['access_token']),
-                'Exact chosen callback redeems through real League',
-            );
+            if ($confidential && $index === 0) {
+                $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'bAsIc  ' . base64_encode($id . ':correct-secret');
+                try {
+                    $tokenRequest = new WP_REST_Request('POST');
+                    $tokenRequest->set_body_params(array_diff_key($callbackBody, [
+                        'client_id' => true,
+                        'client_secret' => true,
+                    ]));
+                    $response = (new Server())->token($tokenRequest);
+                    verify(
+                        $response->get_status() === 200 && isset($response->get_data()['access_token']),
+                        'A confidential client can redeem its exact callback using the Apache Basic fallback.',
+                    );
+                } finally {
+                    unset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+                }
+            } else {
+                verify(
+                    isset($exchange($callbackBody)['access_token']),
+                    'Exact chosen callback redeems through real League',
+                );
+            }
         }
         $negativeId = 'negative-callback-' . (int) $confidential;
         foreach (
@@ -3279,6 +3297,7 @@ try {
     $viewParams = $params;
     $viewParams['client_id'] = 'consent-view-client';
     $viewParams['redirect_uri'] = 'https://view-client.test/callback';
+    $viewParams['state'] = '<opaque>%2B+&=[]';
     foreach (['dynamic', 'manual', 'historical'] as $registrationKind) {
         $viewClient = [
             'id' => 'consent-view-client',
@@ -3295,7 +3314,10 @@ try {
             $viewClient += ['dynamic' => false, 'owner_id' => 7, 'expires' => 0];
         }
         $store->transaction(fn() => $store->put('client', $viewClient['id'], $viewClient));
-        $_GET = $viewParams;
+        $_GET = $viewParams + [
+            'action' => 'on_my_behalf_oauth_authorize',
+            'unrecognized' => ['private' => 'not a protocol field'],
+        ];
         $_POST = [];
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $beforeView = $store->rows('grant');
@@ -3323,7 +3345,7 @@ try {
                 && $viewRecord['user_id'] === 7
                 && $viewRecord['used'] === false
                 && $viewRecord['session'] === hash('sha256', wp_get_session_token()),
-            'The unchanged OAuth request is retained only in the pending session-bound record',
+            'Pending consent keeps the exact protocol fields and does not retain extra query parameters',
         );
         ob_start();
         OnMyBehalf\Admin\Consent::renderForm(...OnMyBehalf\Admin\Consent::loadScreen($viewTx));
@@ -3479,6 +3501,19 @@ try {
         (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
         'The production bearer hook authenticates the exact local OAuth user/grant, not the prior cookie principal.',
     );
+    unset($_SERVER['HTTP_AUTHORIZATION']);
+    $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'bEaReR  ' . $localRotated['access_token'];
+    verify(
+        (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
+        'Fallback preserves the exact bearer header for authentication and subsequent grant resolution.',
+    );
+    $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = "Bearer\t" . $localRotated['access_token'];
+    verify(
+        (new Server())->determineUser(8) === 0 && Server::connection() === null,
+        'A malformed fallback bearer cannot retain the previous grant or use the cookie principal.',
+    );
+    unset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $localRotated['access_token'];
 
     // Model current-user resolution from a native capability filter; actual WordPress/Yoast has a separate native gate.
     $readChecks = 0;

@@ -96,9 +96,8 @@ final class Consent
                 exit;
             }
         } elseif ($method === 'GET') {
-            $params = wp_unslash($_GET);
             try {
-                Server::validateAuthorizationParameters($params);
+                $params = Server::validateAuthorizationParameters(wp_unslash($_GET));
                 $adminPage = McpAccess::url(get_current_user_id());
             } catch (Throwable) {
                 self::failure();
@@ -119,11 +118,8 @@ final class Consent
                         throw new InvalidArgumentException('MCP access is unavailable for this account.');
                     }
                     $record = self::pendingConsent($store, $repository, $tx);
-                    $params = $record['params'];
-                    Server::validateAuthorizationParameters($params);
-                    $auth = $server->validateAuthorizationRequest(
-                        Server::request()->withQueryParams($params),
-                    );
+                    $params = Server::validateAuthorizationParameters($record['params']);
+                    $auth = $server->validateAuthorizationRequest(Server::request(query: $params));
                     header('Content-Security-Policy: ' . self::consentPolicy($params['redirect_uri']), false);
                     $auth->setUser(new User(get_current_user_id()));
 
@@ -145,6 +141,7 @@ final class Consent
                         }
                     }
 
+                    $record['params'] = $params;
                     $record['used'] = true;
                     $record['expires'] = time() + 600;
                     $store->put('consent', $tx, $record, $record['expires']);
@@ -192,7 +189,7 @@ final class Consent
                 exit;
             }
 
-            $server->validateAuthorizationRequest(Server::request()->withQueryParams($params));
+            $server->validateAuthorizationRequest(Server::request(query: $params));
             $tx = bin2hex(random_bytes(32));
             $record = [
                 'params' => $params,
@@ -258,9 +255,8 @@ final class Consent
         }
         [$store, $repository, $server] = self::connectionContext();
         try {
-            $params = self::pendingConsent($store, $repository, $tx)['params'];
-            Server::validateAuthorizationParameters($params);
-            $auth = $server->validateAuthorizationRequest(Server::request()->withQueryParams($params));
+            $params = Server::validateAuthorizationParameters(self::pendingConsent($store, $repository, $tx)['params']);
+            $auth = $server->validateAuthorizationRequest(Server::request(query: $params));
             $applicationName = $auth->getClient()->getName();
             $abilities = array_intersect_key(
                 AbilityAccess::catalog(),

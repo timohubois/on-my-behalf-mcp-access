@@ -340,6 +340,36 @@ try {
         'The local exception never authorizes a new action from a non-local peer.',
     );
 }
+// Forwarded Apache credentials must pass the same checks even when Nyholm reads server variables itself.
+OnMyBehalf\OAuth\Runtime::load();
+foreach (['bEaReR  abc._~+/-==', 'bAsIc  ' . base64_encode('client:%2B/one:two')] as $value) {
+    $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = $value;
+    $assert(Server::request()->getHeader('Authorization') === [$value], 'Valid fallback bytes are unchanged.');
+}
+foreach (
+    [
+        ['Bearer first', 'Bearer second'],
+        "Bearer\tabc",
+        "Bearer abc\nBasic def",
+        ' Bearer abc',
+        'Bearer abc ',
+        'Bearer abc, Bearer def',
+        'Basic ' . base64_encode('missing-separator'),
+        'Basic ' . base64_encode("client:value\x00"),
+        'Basic bad==padding',
+        'Digest bogus',
+    ] as $value
+) {
+    $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = $value;
+    $assert(!Server::request()->hasHeader('Authorization'), 'Malformed fallback is not passed to OAuth.');
+}
+$_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer fallback';
+$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer direct';
+$assert(
+    Server::request()->getHeader('Authorization') === ['Bearer direct'],
+    'The fallback cannot replace a primary Authorization header.',
+);
+unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
 \OnMyBehalf\Tests\report(
     "Local HTTP transport checks passed ($count assertions). No live HTTP/browser or WordPress bootstrap.\n",
 );

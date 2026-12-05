@@ -471,18 +471,43 @@ final class Server
             ['status' => 401],
         );
     }
-    public static function request(): Vendor\Psr\Http\Message\ServerRequestInterface
-    {
+    public static function request(
+        array $query = [],
+        ?array $post = null,
+    ): Vendor\Psr\Http\Message\ServerRequestInterface {
         $factory = new Psr17Factory();
-        $request = (new ServerRequestCreator($factory, $factory, $factory, $factory))->fromGlobals();
-        if (!$request->hasHeader('Authorization') && isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
-            $request = $request->withHeader(
-                'Authorization',
-                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Raw protocol credential must remain unmodified for League validation.
-                wp_unslash($_SERVER['REDIRECT_HTTP_AUTHORIZATION']),
-            );
+        $creator = new ServerRequestCreator($factory, $factory, $factory, $factory);
+        $server = $_SERVER;
+        $server['REQUEST_METHOD'] ??= 'GET';
+        // Nyholm automatically copies Apache's REDIRECT_ variables when getallheaders() is unavailable.
+        unset($server['REDIRECT_HTTP_AUTHORIZATION']);
+        $headers = function_exists('getallheaders')
+            ? getallheaders()
+            : ServerRequestCreator::getHeadersFromServer($server);
+        $request = $creator->fromArrays($server, $headers, get: $query, post: $post);
+        if (!$request->hasHeader('Authorization') && !isset($server['HTTP_AUTHORIZATION'])) {
+            $header = self::authorizationHeader();
+            if (self::validRedirectAuthorization($header)) {
+                $request = $request->withHeader('Authorization', $header);
+            }
         }
         return $request;
+    }
+
+    private static function validRedirectAuthorization(string $header): bool
+    {
+        // RFC 6750 bearer syntax; the MCP validator separately requires our signed JWT.
+        if (preg_match('#\ABearer +[A-Za-z0-9._~+/-]+=*\z#i', $header) === 1) {
+            return true;
+        }
+        if (!preg_match('#\ABasic +([A-Za-z0-9+/]+={0,2})\z#i', $header, $match)) {
+            return false;
+        }
+        // RFC 7617: the decoded user/password have a colon separator and no control characters.
+        $credentials = base64_decode($match[1], true);
+        return $credentials !== false
+            && strpos($credentials, ':') > 0
+            && preg_match('/[\x00-\x1f\x7f]/', $credentials) === 0;
     }
     public static function authorizationServer(Repository $repository): AuthorizationServer
     {
@@ -506,20 +531,20 @@ final class Server
         $server->enableGrantType($refresh, new DateInterval('PT5M'));
         return $server;
     }
-    public static function validateAuthorizationParameters(array $params): void
+    /** Return only the validated protocol fields without changing opaque values. */
+    public static function validateAuthorizationParameters(array $params): array
     {
-        foreach (
-            [
-                'client_id',
-                'redirect_uri',
-                'state',
-                'resource',
-                'scope',
-                'response_type',
-                'code_challenge',
-                'code_challenge_method',
-            ] as $key
-        ) {
+        $keys = [
+            'client_id',
+            'redirect_uri',
+            'state',
+            'resource',
+            'scope',
+            'response_type',
+            'code_challenge',
+            'code_challenge_method',
+        ];
+        foreach ($keys as $key) {
             if (!isset($params[$key]) || !is_string($params[$key]) || strlen($params[$key]) > 2048) {
                 throw new \InvalidArgumentException('Missing or invalid authorization parameter.');
             }
@@ -537,6 +562,7 @@ final class Server
                 'Authorization requires this resource, mcp scope and PKCE S256.',
             );
         }
+        return array_intersect_key($params, array_fill_keys($keys, true));
     }
     public function token(\WP_REST_Request $request): \WP_REST_Response
     {
@@ -564,7 +590,7 @@ final class Server
             }
             $repository = new Repository($store, identity: $verified['identity']);
             $server = self::authorizationServer($repository);
-            $psrRequest = self::request()->withParsedBody($params);
+            $psrRequest = self::request(post: $params);
             $response = $store->transaction(static function () use ($repository, $server, $psrRequest) {
                 $repository->assertIdentity();
                 if (!self::allowsRequest() || $repository->resource !== self::resource()) {
