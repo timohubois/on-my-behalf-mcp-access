@@ -76,6 +76,10 @@ App connections stay off after the reset. If you suspect a breach, secure the Wo
 
 No. Multisite and network activation are not supported.
 
+== Want to contribute? ==
+
+Report issues or contribute on [GitHub](https://github.com/timohubois/on-my-behalf-mcp-access/).
+
 == Changelog ==
 
 = 1.0.0 =
