@@ -324,15 +324,16 @@ $assert(
 $configure();
 $localGrant = adminGrant('local-action-approval');
 adminSeed('grant', $localGrant);
-$changed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $localGrant['id'], ['native/write'], 'allow');
+$changed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $localGrant['id'], ['on-my-behalf/update-post'], 'allow');
 $assert(
-    $changed['abilities'] === ['native/read', 'native/write'] && SelfServiceAdminDB::$writes === 1,
+    $changed['abilities'] === ['on-my-behalf/get-posts', 'on-my-behalf/update-post']
+        && SelfServiceAdminDB::$writes === 1,
     'Own-application Allow uses the same validated local transport, native permission and fresh merge path.',
 );
 $beforeWrites = SelfServiceAdminDB::$writes;
 $_SERVER['REMOTE_ADDR'] = '192.0.2.1';
 try {
-    OnMyBehalf\OAuth\Approvals::updateAbilities(7, $localGrant['id'], ['native/read'], 'allow');
+    OnMyBehalf\OAuth\Approvals::updateAbilities(7, $localGrant['id'], ['on-my-behalf/get-posts'], 'allow');
     throw new RuntimeException('Expected remote local-HTTP denial.');
 } catch (InvalidArgumentException) {
     $assert(

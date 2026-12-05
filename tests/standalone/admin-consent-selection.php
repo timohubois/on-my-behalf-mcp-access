@@ -10,6 +10,7 @@ require __DIR__ . '/../support/admin-access-fixture.php';
 
 use OnMyBehalf\Admin\AbilityPresets;
 use OnMyBehalf\Admin\Applications;
+use OnMyBehalf\Admin\Consent;
 use OnMyBehalf\OAuth\Approvals;
 use OnMyBehalf\Utils\AbilityAccess;
 use OnMyBehalf\Admin\AbilitySelection;
@@ -19,6 +20,11 @@ use OnMyBehalf\OAuth\Grant;
 use OnMyBehalf\OAuth\Store;
 
 use function OnMyBehalf\Tests\standaloneAbility;
+
+function get_bloginfo(string $field): string
+{
+    return 'Editorial site';
+}
 
 $count = 0;
 require_once __DIR__ . '/../support/assertions.php';
@@ -31,22 +37,22 @@ $parse = static function (string $html): DOMXPath {
     libxml_use_internal_errors($previous);
     return new DOMXPath($document);
 };
-$state['catalog'][] = standaloneAbility('third/resource', [
+$state['catalog'][] = standaloneAbility('on-my-behalf/get-fields', [
     'meta' => ['mcp' => ['public' => true, 'type' => 'resource']],
-    'category' => 'third-party',
+    'category' => 'secondary',
     'label' => 'A <resource>',
     'description' => 'Full original <description> & data.',
 ]);
-$state['catalog'][] = standaloneAbility('third/tool', ['category' => 'third-party', 'label' => 'Z tool']);
-$state['catalog'][] = standaloneAbility('third/read-tool', [
+$state['catalog'][] = standaloneAbility('on-my-behalf/get-media', ['category' => 'secondary', 'label' => 'Z tool']);
+$state['catalog'][] = standaloneAbility('on-my-behalf/search-media', [
     'meta' => ['mcp' => ['public' => true], 'annotations' => ['readonly' => true]],
-    'category' => 'third-party',
+    'category' => 'secondary',
 ]);
-$state['catalog'][] = standaloneAbility('third/write-tool', [
+$state['catalog'][] = standaloneAbility('on-my-behalf/upload-media', [
     'meta' => ['mcp' => ['public' => true], 'annotations' => ['readonly' => false]],
-    'category' => 'third-party',
+    'category' => 'secondary',
 ]);
-$state['catalog'][] = standaloneAbility('third/unsupported', [
+$state['catalog'][] = standaloneAbility('on-my-behalf/set-post-lock', [
     'meta' => ['mcp' => ['public' => true, 'type' => 'unknown']],
 ]);
 $catalog = AbilityAccess::catalog();
@@ -57,8 +63,10 @@ $html = '<form method="post">' . ob_get_clean() . '</form>';
 $x = $parse($html);
 $choices = $x->query('//input[@name="abilities[]"]');
 $assert(
-    !str_contains($html, 'third/unsupported') && !str_contains($html, 'native/private'),
-    'Private and unsupported offerings remain outside consent.',
+    !str_contains($html, 'on-my-behalf/set-post-lock') && !str_contains($html, 'on-my-behalf/get-post-lock')
+        && str_contains($html, 'wp/get-site-info') && str_contains($html, 'vendor/legacy-tool')
+        && !str_contains($html, 'on-my-behalf/get-flynt-components'),
+    'Consent includes provider-exposed Core and third-party abilities, but not private or ineligible entries.',
 );
 $ids = [];
 foreach ($choices as $choice) {
@@ -101,6 +109,64 @@ $assert(
     strpos($html, 'A &lt;resource&gt;') < strpos($html, 'Z tool'),
     'Individual choices follow the shared natural label order.',
 );
+
+// Exercise the real JavaScript formdata listener with a deliberately oversized presentation-only choice list.
+// This catalog never goes through consent authorization or the registry.
+$large = [];
+for ($i = 1; $i <= 72; ++$i) {
+    $id = 'fixture/choice-' . $i;
+    $large[$id] = standaloneAbility($id);
+}
+$transaction = str_repeat('a', 64);
+ob_start();
+Consent::renderForm($transaction, 'Fixture editor', 'https://app.test/callback', $large);
+$largeForm = $parse(ob_get_clean());
+$fields = [];
+foreach ($largeForm->query('//*[@id="on-my-behalf-consent-form"]/descendant::*[@name and not(@form)]') as $field) {
+    $fields[] = [$field->getAttribute('name'), $field->getAttribute('value')];
+}
+$script = <<<'JS'
+    const [asset, fields] = process.argv.slice(1)
+    let pack
+    const node = { querySelector: () => node, addEventListener() {} }
+    const form = {
+      querySelector: selector => ['[data-on-my-behalf-search]', '[data-on-my-behalf-preset]'].includes(selector)
+        ? null : node,
+      querySelectorAll: () => [],
+      addEventListener(event, handler) { if (event === 'formdata') pack = handler }
+    }
+    global.document = {
+      getElementById: () => form, querySelector: () => null, documentElement: { lang: 'en' }
+    }
+    global.window = { wp: { i18n: { __: text => text } }, addEventListener() {} }
+    require(asset)
+    const formData = new FormData()
+    for (const [name, value] of JSON.parse(fields)) formData.append(name, value)
+    pack({ formData })
+    console.log(new URLSearchParams(formData).toString())
+    JS;
+$command = 'node -e ' . escapeshellarg($script) . ' ' . escapeshellarg(dirname(__DIR__, 2) . '/assets/admin.js') .
+    ' ' . escapeshellarg(wp_json_encode($fields));
+exec($command, $output, $status);
+$assert(
+    $status === 0 && count($fields) === count($large) + 4 && count($output) === 1,
+    'The fixture submits all 72 choices alongside the normal approval fields.',
+);
+parse_str($output[0], $packed);
+$assert(
+    array_keys($packed) === ['_wpnonce', 'transaction', 'approval_name', 'selected_abilities', 'decision']
+        && $packed['_wpnonce'] === wp_create_nonce('on_my_behalf_consent_' . $transaction)
+        && $packed['transaction'] === $transaction
+        && $packed['approval_name'] === 'Fixture editor' && $packed['decision'] === 'approve'
+        && json_decode($packed['selected_abilities'], true, 2, JSON_THROW_ON_ERROR) === array_keys($large),
+    'Approval compacts 72 exact IDs into a single POST field and sends intent last.',
+);
+$assert(
+    $largeForm->query('//button[@value="deny" and @form="on-my-behalf-consent-cancel-form"]')->length === 1
+        && $largeForm->query('//form[@id="on-my-behalf-consent-cancel-form"]//input')->length === 2,
+    'Cancel still submits only the request binding and intent, regardless of the choice count.',
+);
+
 $renderPresets = static function (array $presets) use ($parse): DOMXPath {
     ob_start();
     AbilityPresets::render($presets);
@@ -113,19 +179,25 @@ $expected = array_map(static fn(string $id): string => 'on-my-behalf/' . $id, [
     'get-fields', 'get-field-definition', 'get-layout', 'get-field', 'save-acf-fields',
     'flynt-content-guide', 'compose-flynt-content', 'edit-flynt-content',
 ]);
-$offered = $catalog;
-$excluded = ['on-my-behalf/trash-post', 'on-my-behalf/untrash-post', 'on-my-behalf/get-flynt-components'];
-foreach ([...$expected, ...$excluded] as $id) {
-    $offered[$id] = standaloneAbility($id);
+$presetChoices = $catalog;
+foreach ([...$expected, 'on-my-behalf/trash-post', 'on-my-behalf/untrash-post'] as $id) {
+    $presetChoices[$id] ??= standaloneAbility($id);
 }
+$presetChoices['on-my-behalf/get-flynt-components'] = standaloneAbility('on-my-behalf/get-flynt-components');
+$state['catalog'] = $presetChoices;
+$offered = AbilityAccess::catalog();
 $presets = AbilityPresets::forChoices($offered);
 $assert(
     count($presets) === 2 && $presets[0]['abilities'] === $expected,
     'The Flynt shortcut covers the full editorial workflow without pulling in other offered actions.',
 );
 $assert(
-    $presets[1]['label'] === 'YOLO' && $presets[1]['abilities'] === array_keys($offered),
-    'YOLO includes all offered abilities, including abilities from other providers and Trash.',
+    $presets[1]['label'] === 'YOLO' && $presets[1]['abilities'] === array_keys($offered)
+        && in_array('on-my-behalf/trash-post', $presets[1]['abilities'], true)
+        && in_array('wp/get-site-info', $presets[1]['abilities'], true)
+        && in_array('vendor/legacy-tool', $presets[1]['abilities'], true)
+        && !in_array('on-my-behalf/get-flynt-components', $presets[1]['abilities'], true),
+    'YOLO adds only offered abilities, including Core and third-party tools.',
 );
 $allowed = $offered;
 unset($allowed['on-my-behalf/upload-media'], $allowed['on-my-behalf/restore-post-revision']);
@@ -211,7 +283,7 @@ add_filter($hook, static function (array $defaults, array $offeredIds) use ($ass
             'on-my-behalf/get-posts', 'on-my-behalf/get-post-revisions',
         ],
     ];
-    $defaults[] = ['label' => 'Unavailable', 'description' => 'No access', 'abilities' => ['native/private']];
+    $defaults[] = ['label' => 'Unavailable', 'description' => 'No access', 'abilities' => ['vendor/missing-tool']];
     $defaults[] = ['label' => 'No description', 'abilities' => ['on-my-behalf/get-posts']];
     $defaults[] = ['label' => 'Bad IDs', 'description' => 'Not a preset', 'abilities' => 'on-my-behalf/get-posts'];
     $defaults[] = false;
@@ -304,7 +376,7 @@ $assert(
 );
 $assert(SelfServiceAdminDB::$writes === $writes, 'Grouped rendering and named navigation perform no writes.');
 $assert(
-    (new Store())->get('grant', 'beta') === adminGrant('beta', 7, ['native/write']),
+    (new Store())->get('grant', 'beta') === adminGrant('beta', 7, ['on-my-behalf/update-post']),
     'An unlabelled approval of the same client is unchanged.',
 );
 \OnMyBehalf\Tests\report(

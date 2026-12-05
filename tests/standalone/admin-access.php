@@ -50,7 +50,7 @@ $valid = [
     'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
     'on_my_behalf_apply' => '1',
     'action' => 'allow',
-    'on_my_behalf_selected_actions' => ['native/write'],
+    'on_my_behalf_selected_actions' => ['on-my-behalf/update-post'],
 ];
 $update = static function (array $post, string $method = 'POST'): array|WP_Error {
     $_SERVER['REQUEST_METHOD'] = $method;
@@ -60,7 +60,7 @@ $update = static function (array $post, string $method = 'POST'): array|WP_Error
 };
 if (($argv[1] ?? '') === '--page-post') {
     if (($argv[3] ?? '') === 'demoted') {
-        $state['required_capabilities']['native/read'] = ['edit_posts'];
+        $state['required_capabilities']['on-my-behalf/get-posts'] = ['edit_posts'];
     }
     $GLOBALS['redirect_exit'] = true;
     $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -117,7 +117,7 @@ $actions = $render('actions');
 $ax = $dom($actions);
 foreach ($ax->query('//tr[@data-on-my-behalf-action]') as $row) {
     $id = $row->getAttribute('data-on-my-behalf-id');
-    $saved = $id === 'native/read' ? ['allowed', 'Allowed'] : ['not-allowed', 'Not allowed'];
+    $saved = $id === 'on-my-behalf/get-posts' ? ['allowed', 'Allowed'] : ['not-allowed', 'Not approved'];
     $labels = $ax->query('.//*[@data-on-my-behalf-action-status="' . $saved[0] . '"]', $row);
     $assert($labels->length === 2, 'The desktop and mobile status expose the same saved state.');
     foreach ($labels as $label) {
@@ -136,7 +136,7 @@ $assert(
 );
 foreach ($rowButtons as $button) {
     $id = $ax->query('ancestor::tr', $button)->item(0)->getAttribute('data-on-my-behalf-id');
-    $operation = $id === 'native/read' ? 'disallow' : 'allow';
+    $operation = $id === 'on-my-behalf/get-posts' ? 'disallow' : 'allow';
     $form = $ax
         ->query(
             '//form[@id="' .
@@ -165,7 +165,7 @@ foreach ($rowButtons as $button) {
     );
 }
 $assert(
-    !str_contains($actions, 'native/private') && !str_contains($actions, 'mcp-adapter/'),
+    !str_contains($actions, 'on-my-behalf/get-post-lock') && !str_contains($actions, 'mcp-adapter/'),
     'Private and infrastructure abilities never become selectable.',
 );
 foreach ($ax->query('//ul[@class="subsubsub"]//a | //thead//a') as $link) {
@@ -177,8 +177,11 @@ foreach ($ax->query('//ul[@class="subsubsub"]//a | //thead//a') as $link) {
         'Native list navigation remains bound to this application.',
     );
 }
-$remove = array_replace($valid, ['action' => 'disallow', 'on_my_behalf_selected_actions' => ['native/read']]);
-adminSeed('grant', adminGrant('alpha', 7, ['retired/unavailable', 'native/write']));
+$remove = array_replace($valid, [
+    'action' => 'disallow',
+    'on_my_behalf_selected_actions' => ['on-my-behalf/get-posts'],
+]);
+adminSeed('grant', adminGrant('alpha', 7, ['retired/unavailable', 'on-my-behalf/update-post']));
 foreach (
     [
         ['user_id' => '8'],
@@ -194,14 +197,14 @@ foreach (
         ['on_my_behalf_access_form' => 'connections'],
         ['on_my_behalf_access_enabled' => '1'],
         ['on_my_behalf_selected_actions' => null],
-        ['on_my_behalf_selected_actions' => 'native/read'],
+        ['on_my_behalf_selected_actions' => 'on-my-behalf/get-posts'],
         ['on_my_behalf_selected_actions' => []],
-        ['on_my_behalf_selected_actions' => [['native/read']]],
-        ['on_my_behalf_selected_actions' => ['x' => 'native/read']],
-        ['on_my_behalf_selected_actions' => ['native/read', 'native/read']],
-        ['on_my_behalf_selected_actions' => ['native/private']],
+        ['on_my_behalf_selected_actions' => [['on-my-behalf/get-posts']]],
+        ['on_my_behalf_selected_actions' => ['x' => 'on-my-behalf/get-posts']],
+        ['on_my_behalf_selected_actions' => ['on-my-behalf/get-posts', 'on-my-behalf/get-posts']],
+        ['on_my_behalf_selected_actions' => ['on-my-behalf/get-post-lock']],
         ['on_my_behalf_selected_actions' => ['unknown/tool']],
-        ['on_my_behalf_selected_actions' => ['native/read', 'native/write']],
+        ['on_my_behalf_selected_actions' => ['on-my-behalf/get-posts', 'on-my-behalf/update-post']],
         ['action' => 'toggle'],
         ['action2' => 'disallow'],
         ['on_my_behalf_apply' => '0'],
@@ -280,9 +283,9 @@ $assert(
     $blocked->query('//button[@data-on-my-behalf-row-operation="disallow"]')->length > 0,
     'Unreadable credentials do not hide Disallow.',
 );
-$noBulk = $dom($render('actions', ['s' => 'native/read']));
+$noBulk = $dom($render('actions', ['s' => 'on-my-behalf/get-posts']));
 $assert(
-    $noBulk->query('//tr[@data-on-my-behalf-id="native/read"]')->length === 1
+    $noBulk->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]')->length === 1
         && $noBulk->query('//table//input[@type="checkbox"]')->length === 0,
     'No select-all control is offered when the current results have no bulk action.',
 );
@@ -294,7 +297,7 @@ unset($state['option_overrides'][OnMyBehalf\OAuth\Runtime::KEY_OPTION]);
 $state['ready'] = false;
 $assert(is_wp_error($update($valid)), 'New authorizations fail closed when setup is unavailable.');
 $assert(
-    !is_wp_error($update(array_replace($remove, ['on_my_behalf_selected_actions' => ['native/write']]))),
+    !is_wp_error($update(array_replace($remove, ['on_my_behalf_selected_actions' => ['on-my-behalf/update-post']]))),
     'Owner can still reduce saved access after setup becomes unavailable.',
 );
 $readsBeforeEditor = SelfServiceAdminDB::$rowReads;
@@ -366,7 +369,7 @@ $assert(
 $navigation = $valid;
 unset($navigation['on_my_behalf_apply']);
 $navigation['action'] = '-1';
-$navigation['s'] = 'native/read';
+$navigation['s'] = 'on-my-behalf/get-posts';
 $navigation['filter_action'] = 'Filter';
 $navigation['redirect_to'] = 'https://evil.test';
 $command =
@@ -385,14 +388,14 @@ $assert(
             'user_id' => '7',
             'view' => 'actions',
             'on_my_behalf_connection' => 'alpha',
-            's' => 'native/read',
+            's' => 'on-my-behalf/get-posts',
         ],
     'Ordinary filter POST redirects to bounded own-app GET without policy writes.',
 );
 $filtered = $remove + [
     'on_my_behalf_status' => 'allowed',
     'on_my_behalf_type' => 'tool',
-    's' => 'native/read',
+    's' => 'on-my-behalf/get-posts',
     'redirect_to' => 'https://invalid.example',
 ];
 $output = [];
@@ -411,7 +414,7 @@ $assert(
         && $saved['writes'] === 1
         && $args['on_my_behalf_status'] === 'allowed'
         && $args['on_my_behalf_type'] === 'tool'
-        && $args['s'] === 'native/read'
+        && $args['s'] === 'on-my-behalf/get-posts'
         && !isset($args['redirect_to']),
     'No-JavaScript Disallow removes a saved unavailable ability and returns with validated filters, not an ' .
     'arbitrary URL.',
@@ -422,7 +425,7 @@ $filteredPage = $dom($render('actions', $args));
 SelfServiceAdminDB::$rows = $records;
 $assert(
     $filteredPage->query('//tr[@class="no-items"]')->length === 1
-        && $filteredPage->query('//a[@aria-current="page" and starts-with(normalize-space(.), "Allowed") ]')
+        && $filteredPage->query('//a[@aria-current="page" and starts-with(normalize-space(.), "Approved") ]')
             ->length === 1,
     'Removing the final allowed ability leaves the active filtered view empty.',
 );
@@ -464,22 +467,27 @@ $assert(
         && !str_contains($badData, '{invalid'),
     'Corrupt storage yields bounded read failure, not an empty list or raw record.',
 );
-$state['required_capabilities'] = ['native/read' => ['edit_posts'], 'other/prompt' => ['edit_theme_options']];
+$state['required_capabilities'] = [
+    'on-my-behalf/get-posts' => ['edit_posts'],
+    'on-my-behalf/flynt-content-guide' => ['edit_theme_options'],
+];
 $state['edit_posts'] = true;
 $assert(
-    AbilityAccess::allowedAbilities(7) === ['native/read', 'native/write'],
+    AbilityAccess::allowedAbilities(7) === [
+        'on-my-behalf/get-posts', 'on-my-behalf/update-post', 'wp/get-site-info', 'vendor/legacy-tool',
+    ],
     'Only declared capability minima, not tool names or callback predictions, narrow a personal approval.',
 );
 $state['edit_posts'] = false;
-adminSeed('grant', adminGrant('alpha', 7, ['native/read', 'retired/unavailable']));
+adminSeed('grant', adminGrant('alpha', 7, ['on-my-behalf/get-posts', 'retired/unavailable']));
 $before = SelfServiceAdminDB::$rows;
 $x = $dom($render('actions'));
-$savedRow = $x->query('//tr[@data-on-my-behalf-id="native/read"]')->item(0);
+$savedRow = $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]')->item(0);
 $assert(
     $savedRow !== null
         && $x->query(
-            './/*[@data-on-my-behalf-action-status="allowed"]/following-sibling::span[text()="Currently ' .
-            'unavailable for this account"]',
+            './/strong[@data-on-my-behalf-unavailable and text()="Unavailable"]' .
+            '/following-sibling::span[@data-on-my-behalf-saved-approval and text()="Approval saved"]',
             $savedRow,
         )->length === 2,
     'The saved capability-gated row is marked unavailable in both desktop and mobile status.',
@@ -493,26 +501,26 @@ $assert(
     'Saved unavailable rows can be removed with an explicit row action and cannot join native bulk Allow.',
 );
 $assert(
-    $x->query('//tr[@data-on-my-behalf-id="other/prompt"]')->length === 0
+    $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/flynt-content-guide"]')->length === 0
         && $x->query('//option[@value="allow"]')->length === 2
-        && $x->query('//input[@type="checkbox" and @value="native/write"]')->length === 1,
+        && $x->query('//input[@type="checkbox" and @value="on-my-behalf/update-post"]')->length === 1,
     'The editor keeps eligible bulk choices but does not offer unsaved unavailable abilities.',
 );
 $x = $dom($render('actions', ['on_my_behalf_status' => 'allowed']));
 $assert(
-    $x->query('//tr[@data-on-my-behalf-id="native/read"]')->length === 1
+    $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]')->length === 1
         && $x->query('//form[@data-on-my-behalf-row-form]')->length === 1
         && $x->query('//option[@value="allow"]')->length === 0,
     'The saved view retains the no-JavaScript removal form and does not offer bulk Allow without eligible rows.',
 );
-$x = $dom($render('abilities'));
+$x = $dom($render('abilities', ['on_my_behalf_status' => 'all']));
 $assert(
-    $x->query('//tr[@data-on-my-behalf-id="other/prompt"]')->length === 1
-        && $x->query('//tr[@data-on-my-behalf-id="other/prompt"]//a')->length === 0,
+    $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/flynt-content-guide"]')->length === 1
+        && $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/flynt-content-guide"]//a')->length === 0,
     'The general catalog still browses an unavailable unsaved ability without suggesting that the account can add it.',
 );
 $assert(
-    $x->query('//tr[@data-on-my-behalf-id="native/read"]//a[text()="Manage access"]')->length === 1,
+    $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]//a[text()="Manage access"]')->length === 1,
     'The general catalog still links to existing saved access for a capability-gated ability.',
 );
 $x = $dom($render());
@@ -531,15 +539,15 @@ $assert(
 );
 $bulk = array_replace($valid, [
     'bulk_action' => 'Apply',
-    'on_my_behalf_selected_actions' => ['native/write', 'other/prompt'],
+    'on_my_behalf_selected_actions' => ['on-my-behalf/update-post', 'on-my-behalf/flynt-content-guide'],
 ]);
 unset($bulk['on_my_behalf_apply']);
 $writes = SelfServiceAdminDB::$writes;
 foreach (
     [
         $bulk,
-        array_replace($valid, ['on_my_behalf_selected_actions' => ['other/prompt']]),
-        array_replace($valid, ['on_my_behalf_selected_actions' => ['native/read']]),
+        array_replace($valid, ['on_my_behalf_selected_actions' => ['on-my-behalf/flynt-content-guide']]),
+        array_replace($valid, ['on_my_behalf_selected_actions' => ['on-my-behalf/get-posts']]),
     ] as $unavailableAllow
 ) {
     $reply = $update($unavailableAllow);
@@ -555,27 +563,28 @@ $reply = $update(
     array_replace($bulk, [
         'action' => '-1',
         'action2' => 'allow',
-        'on_my_behalf_selected_actions' => ['native/write'],
+        'on_my_behalf_selected_actions' => ['on-my-behalf/update-post'],
     ]),
 );
 $assert(
-    $reply['grant']['abilities'] === ['native/read', 'retired/unavailable', 'native/write'],
+    $reply['grant']['abilities'] === ['on-my-behalf/get-posts', 'retired/unavailable', 'on-my-behalf/update-post'],
     'Bulk Allow of an eligible ID does not prune previously saved unavailable IDs.',
 );
 $state['edit_posts'] = true;
 $x = $dom($render('actions'));
 $assert(
-    $x->query('//tr[@data-on-my-behalf-id="native/read"]//input[@type="checkbox"]')->length === 1
+    $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]//input[@type="checkbox"]')->length === 1
         && $x->query(
-            '//tr[@data-on-my-behalf-id="native/read"]//span[text()="Currently unavailable for this account"]',
+            '//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]' .
+            '//*[@data-on-my-behalf-unavailable]',
         )->length === 0,
     'Restoring the capability makes the existing saved choice available without resaving.',
 );
 $state['edit_posts'] = false;
 $reply = $update($remove);
 $assert(
-    $reply['grant']['abilities'] === ['retired/unavailable', 'native/write']
-        && $dom($render('actions'))->query('//tr[@data-on-my-behalf-id="native/read"]')->length === 0,
+    $reply['grant']['abilities'] === ['retired/unavailable', 'on-my-behalf/update-post']
+        && $dom($render('actions'))->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]')->length === 0,
     'Disallow removes the saved unavailable public ID and does not migrate other grants.',
 );
 $assert(

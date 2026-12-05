@@ -448,11 +448,14 @@ final class McpAccess
             }
             $this->applicationAdmin?->connectionSection($user, $canConnect);
         } else {
-            echo '<p>' .
-                esc_html__(
-                    'Browse the tools, information and instructions your website offers to applications.',
+            $catalogGuide = $this->table?->hasCatalogViews()
+                ? __(
+                    'Mine shows what your account can approve. All shows what the site offers to applications.',
                     'on-my-behalf-mcp-access',
-                ) . ' ' .
+                )
+                : __('Browse the abilities your account can approve for applications.', 'on-my-behalf-mcp-access');
+            echo '<p>' .
+                esc_html($catalogGuide) . ' ' .
                 esc_html__('Looking at an ability here does not grant access.', 'on-my-behalf-mcp-access') .
                 '</p>';
             if ($this->actionLoadError !== null) {
@@ -481,6 +484,10 @@ final class McpAccess
                     'type="hidden" name="user_id" value="' .
                     esc_attr((string) $user->ID) .
                     '">';
+                echo '<input type="hidden" name="on_my_behalf_status" value="' .
+                    esc_attr($this->table->currentNavigation()['on_my_behalf_status']) .
+                    '">';
+                $this->table->views();
                 $this->table->search_box(
                     esc_html__('Search abilities', 'on-my-behalf-mcp-access'),
                     'on-my-behalf-catalog',

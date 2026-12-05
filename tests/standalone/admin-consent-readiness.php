@@ -74,10 +74,17 @@ $post = [
 ];
 $view = static fn(): array => Consent::loadScreen($tx);
 $_GET = $params;
-[$viewTx, $name] = $view();
+[$viewTx, $name, , $offered] = $view();
 $assert(
     $viewTx === $tx && $name === 'Editorial <Studio>',
     'Healthy native consent can still display the bound registered application.',
+);
+$assert(
+    array_keys($offered) === [
+        'on-my-behalf/get-posts', 'on-my-behalf/update-post', 'on-my-behalf/flynt-content-guide',
+        'wp/get-site-info', 'vendor/legacy-tool',
+    ],
+    'Healthy native consent offers native eligible Core and third-party entries.',
 );
 
 $restart = static function (string $message) use ($assert): void {
@@ -108,6 +115,16 @@ $GLOBALS['session_token'] = 'different-native-session';
 $restart($failure($view, 400));
 $GLOBALS['session_token'] = 'fixture-native-session';
 
+$_SERVER['REQUEST_METHOD'] = 'POST';
+foreach (['on-my-behalf/get-post-lock', 'vendor/missing-tool', 'on-my-behalf/get-flynt-components'] as $unsupported) {
+    $_POST = $post + ['selected_abilities' => wp_json_encode(['on-my-behalf/get-posts', $unsupported])];
+    $restart($failure($authorize, 400));
+    $assert(
+        SelfServiceAdminDB::$writes === 0 && SelfServiceAdminDB::$rows === $records,
+        'An unsupported ID rejects a packed approval without consuming consent or saving the valid choice.',
+    );
+}
+$_SERVER['REQUEST_METHOD'] = 'GET';
 $state['option_overrides'][Runtime::KEY_OPTION] = adminBundleFromOtherSalt();
 $_GET = $params;
 $beforeConnections = SelfServiceAdminDB::$constructions;

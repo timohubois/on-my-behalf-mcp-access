@@ -21,35 +21,42 @@ $query = static function (string $url): array {
     parse_str((string) wp_parse_url($url, PHP_URL_QUERY), $args);
     return $args;
 };
+// Use editorial IDs with fixture metadata to exercise every presentation type.
+$types = [
+    'prompt' => ['on-my-behalf/get-field-definition', 'on-my-behalf/get-fields', 'on-my-behalf/get-layout'],
+    'resource' => ['on-my-behalf/get-media', 'on-my-behalf/search-media', 'on-my-behalf/upload-media'],
+    'tool' => ['on-my-behalf/create-post', 'on-my-behalf/update-post', 'on-my-behalf/trash-post'],
+];
 $state['catalog'] = [];
-foreach (['prompt', 'resource', 'tool'] as $type) {
-    foreach (['z' => 'Zebra', 'b' => 'alpha', 'a' => 'Alpha'] as $suffix => $label) {
-        $state['catalog'][] = standaloneAbility('vendor/' . $type . '-' . $suffix, [
+foreach ($types as $type => $names) {
+    foreach ([2 => 'Zebra', 1 => 'alpha', 0 => 'Alpha'] as $index => $label) {
+        $state['catalog'][] = standaloneAbility($names[$index], [
             'meta' => ['mcp' => ['public' => true, 'type' => $type]],
             'label' => $label . ' ' . $type,
         ]);
     }
 }
-$state['catalog'][] = standaloneAbility('native/default-tool', ['label' => 'Beta tool']);
-$state['catalog'][] = standaloneAbility('vendor/private', [
+$state['catalog'][] = standaloneAbility('on-my-behalf/get-posts', ['label' => 'Beta tool']);
+$state['catalog'][] = standaloneAbility('on-my-behalf/get-post-lock', [
     'meta' => ['mcp' => ['public' => false, 'type' => 'resource']],
+]);
+$state['catalog'][] = standaloneAbility('vendor/resource', [
+    'meta' => ['mcp' => ['public' => true, 'type' => 'unsupported']],
 ]);
 SelfServiceAdminDB::$rows = array_filter(
     SelfServiceAdminDB::$rows,
     static fn(array $row): bool => $row['kind'] === 'client',
 );
-adminSeed(
-    'grant',
-    adminGrant('alpha', 7, ['vendor/tool-a', 'vendor/resource-a', 'vendor/prompt-a', 'unavailable/retained']),
-);
-adminSeed('grant', adminGrant('beta', 7, ['vendor/tool-a', 'vendor/resource-b']));
-adminSeed('grant', adminGrant('gamma', 7, ['vendor/tool-b', 'vendor/resource-a', 'vendor/prompt-a']));
+$shared = ['on-my-behalf/get-media', 'on-my-behalf/get-field-definition'];
+adminSeed('grant', adminGrant('alpha', 7, ['on-my-behalf/create-post', ...$shared, 'unavailable/retained']));
+adminSeed('grant', adminGrant('beta', 7, ['on-my-behalf/create-post', 'on-my-behalf/search-media']));
+adminSeed('grant', adminGrant('gamma', 7, ['on-my-behalf/update-post', ...$shared]));
 adminSeed('grant', adminGrant('empty', 7, []));
-adminSeed('grant', adminGrant('foreign', 8, ['vendor/tool-a', 'vendor/resource-a', 'vendor/prompt-a']));
-$old = adminGrant('old-address', 7, ['vendor/tool-a', 'vendor/resource-a']);
+adminSeed('grant', adminGrant('foreign', 8, ['on-my-behalf/create-post', ...$shared]));
+$old = adminGrant('old-address', 7, ['on-my-behalf/create-post', 'on-my-behalf/get-media']);
 $old['resource'] = 'https://old.invalid/mcp';
 adminSeed('grant', $old);
-$missing = adminGrant('unavailable', 7, ['vendor/tool-a', 'vendor/resource-a']);
+$missing = adminGrant('unavailable', 7, ['on-my-behalf/create-post', 'on-my-behalf/get-media']);
 $missing['client_id'] = 'missing-client';
 adminSeed('grant', $missing);
 $records = SelfServiceAdminDB::$rows;
@@ -122,21 +129,21 @@ foreach ($x->query('//select[@name="on_my_behalf_ability"]/option') as $option) 
 $assert(
     $options === [
         '',
-        'vendor/prompt-a',
-        'vendor/prompt-b',
-        'vendor/resource-a',
-        'vendor/resource-b',
-        'vendor/tool-a',
-        'vendor/tool-b',
-        'native/default-tool',
-        'vendor/prompt-z',
-        'vendor/resource-z',
-        'vendor/tool-z',
+        'on-my-behalf/get-field-definition',
+        'on-my-behalf/get-fields',
+        'on-my-behalf/get-media',
+        'on-my-behalf/search-media',
+        'on-my-behalf/create-post',
+        'on-my-behalf/update-post',
+        'on-my-behalf/get-posts',
+        'on-my-behalf/get-layout',
+        'on-my-behalf/upload-media',
+        'on-my-behalf/trash-post',
     ],
     'All first, then all types A-Z by native label with an exact-identity tie-break.',
 );
 $assert(
-    $x->query('//select/option[@value="vendor/resource-a"]')->item(0)->textContent ===
+    $x->query('//select/option[@value="on-my-behalf/get-media"]')->item(0)->textContent ===
         'Alpha resource (Resource)',
     'Mixed choices identify the type without replacing the native label or identity.',
 );
@@ -147,7 +154,8 @@ foreach (
         'prompt' => ['alpha', 'gamma'],
     ] as $type => $expected
 ) {
-    [, $x] = $render(['on_my_behalf_ability' => 'vendor/' . $type . '-a']);
+    $name = $types[$type][0];
+    [, $x] = $render(['on_my_behalf_ability' => $name]);
     $assert(
         $rows($x) === $expected,
         'One exact ability can match multiple own current-server approvals: ' . $type,
@@ -164,12 +172,12 @@ foreach (
             }
         }
         $assert(
-            ($args['on_my_behalf_ability'] ?? '') === 'vendor/' . $type . '-a',
+            ($args['on_my_behalf_ability'] ?? '') === $name,
             'Sort and independent revoke forms preserve the approved-ability filter.',
         );
     }
 }
-[, $x] = $render(['on_my_behalf_ability' => 'vendor/tool-a', 's' => 'absent application']);
+[, $x] = $render(['on_my_behalf_ability' => 'on-my-behalf/create-post', 's' => 'absent application']);
 $assert(
     $rows($x) === [] && str_contains($x->document->textContent, 'No matching approved applications.'),
     'Search intersects approved access without falsely claiming the account has no approvals.',
@@ -182,11 +190,14 @@ $assert(
     'Empty results show the message without extra actions or bulk controls.',
 );
 $assert(
-    $x->query('//select[@name="on_my_behalf_ability"]/option[@selected and @value="vendor/tool-a"]')
+    $x->query('//select[@name="on_my_behalf_ability"]/option[@selected and @value="on-my-behalf/create-post"]')
         ->length === 1 && $x->query('//input[@type="search" and @value="absent application"]')->length === 1,
     'The usual search and filter controls remain available to change or clear both values.',
 );
-foreach ([['nested'], 2, null, 'missing/ability', 'vendor/private', str_repeat('x', 192)] as $invalid) {
+$invalidFilters = [
+    ['nested'], 2, null, 'missing/ability', 'on-my-behalf/get-post-lock', 'vendor/resource', str_repeat('x', 192),
+];
+foreach ($invalidFilters as $invalid) {
     $assert(
         !isset(
             ApprovedApplicationListTable::navigation(['on_my_behalf_ability' => $invalid])[
@@ -206,8 +217,8 @@ foreach ([['nested'], 2, null, 'missing/ability', 'vendor/private', str_repeat('
     );
 }
 [, $x] = $render([
-    'on_my_behalf_choose_ability' => 'vendor/resource-z',
-    'on_my_behalf_ability' => 'vendor/tool-a',
+    'on_my_behalf_choose_ability' => 'on-my-behalf/upload-media',
+    'on_my_behalf_ability' => 'on-my-behalf/create-post',
 ]);
 $assert(
     $rows($x) === ['alpha', 'beta', 'empty', 'gamma'],
@@ -217,7 +228,7 @@ $assert(
     $x->query('//label[@for="on-my-behalf-approval-ability"]')->item(0)->textContent ===
         'Review access for'
         && $x->query(
-            '//select[@name="on_my_behalf_choose_ability"]/option[@selected and @value="vendor/resource-z"]',
+            '//select[@name="on_my_behalf_choose_ability"]/option[@selected and @value="on-my-behalf/upload-media"]',
         )->length === 1
         && $x->query('//form[@id="on-my-behalf-approvals-search"]/input[@name="on_my_behalf_choose_ability"]')
             ->length === 0,
@@ -225,15 +236,15 @@ $assert(
 );
 foreach ($x->query('//thead//a') as $link) {
     $assert(
-        ($query($link->getAttribute('href'))['on_my_behalf_choose_ability'] ?? '') === 'vendor/resource-z',
+        ($query($link->getAttribute('href'))['on_my_behalf_choose_ability'] ?? '') === 'on-my-behalf/upload-media',
         'Chooser sorting retains the exact review context.',
     );
 }
 foreach ($x->query('//a[text()="Manage access"]') as $link) {
     $args = $query($link->getAttribute('href'));
     $assert(
-        ($args['s'] ?? '') === 'vendor/resource-z'
-            && ($args['on_my_behalf_choose_ability'] ?? '') === 'vendor/resource-z'
+        ($args['s'] ?? '') === 'on-my-behalf/upload-media'
+            && ($args['on_my_behalf_choose_ability'] ?? '') === 'on-my-behalf/upload-media'
             && !isset($args['on_my_behalf_ability'])
             && !isset($args['on_my_behalf_type']),
         'Chooser destinations start a regular search and keep review intent only for Back to Applications.',
@@ -262,7 +273,7 @@ foreach ($x->query('//a[text()="Manage access"]') as $link) {
     );
 }
 foreach (['tool', 'resource', 'prompt'] as $type) {
-    $term = 'vendor/' . $type . '-a';
+    $term = $types[$type][0];
     [, $x] = $render(
         ['on_my_behalf_connection' => 'alpha', 'on_my_behalf_choose_ability' => $term, 's' => $term],
         'actions',
@@ -290,25 +301,26 @@ $assert(
 $assert(
     $x->query('//form[@id="on-my-behalf-actions-form"]/input[@name="on_my_behalf_choose_ability"]')
         ->length === 1
-        && $x->query('//form[@data-on-my-behalf-row-form]/input[@name="s" and @value="vendor/prompt-a"]')
-            ->length === 1,
+        && $x->query(
+            '//form[@data-on-my-behalf-row-form]/input[@name="s" and @value="on-my-behalf/get-field-definition"]',
+        )->length === 1,
     'The editor keeps its visible search and independent return context in form submissions.',
 );
 $back = $query(
     $x->query('//a[normalize-space(text())="Back to Applications"]')->item(0)->getAttribute('href'),
 );
 $assert(
-    ($back['on_my_behalf_choose_ability'] ?? '') === 'vendor/prompt-a' && !isset($back['s']),
+    ($back['on_my_behalf_choose_ability'] ?? '') === 'on-my-behalf/get-field-definition' && !isset($back['s']),
     'Back restores the Applications chooser, not the editor search.',
 );
 foreach ($x->query('//thead//a') as $link) {
     $assert(
-        ($query($link->getAttribute('href'))['s'] ?? '') === 'vendor/prompt-a',
+        ($query($link->getAttribute('href'))['s'] ?? '') === 'on-my-behalf/get-field-definition',
         'Sorting preserves the ordinary search.',
     );
 }
 [, $x] = $render(
-    ['on_my_behalf_connection' => 'alpha', 'on_my_behalf_choose_ability' => 'vendor/resource-z', 's' => ''],
+    ['on_my_behalf_connection' => 'alpha', 'on_my_behalf_choose_ability' => 'on-my-behalf/upload-media', 's' => ''],
     'actions',
 );
 $assert(
@@ -318,35 +330,35 @@ $assert(
 [, $x] = $render(
     [
         'on_my_behalf_connection' => 'alpha',
-        'on_my_behalf_ability' => 'vendor/tool-a',
+        'on_my_behalf_ability' => 'on-my-behalf/create-post',
         'on_my_behalf_type' => 'resource',
         's' => 'Zebra',
     ],
     'actions',
 );
 $assert(
-    $ids($x) === ['vendor/resource-z'],
+    $ids($x) === ['on-my-behalf/upload-media'],
     'A different search term and type work normally even when Back carries the original ability.',
 );
 $back = $query(
     $x->query('//a[normalize-space(text())="Back to Applications"]')->item(0)->getAttribute('href'),
 );
 $assert(
-    ($back['on_my_behalf_ability'] ?? '') === 'vendor/tool-a' && !isset($back['on_my_behalf_type']),
+    ($back['on_my_behalf_ability'] ?? '') === 'on-my-behalf/create-post' && !isset($back['on_my_behalf_type']),
     'Back restores the original approval filter, independent of the editor type.',
 );
-[, $x] = $render(['s' => 'Editorial', 'on_my_behalf_ability' => 'vendor/tool-a']);
+[, $x] = $render(['s' => 'Editorial', 'on_my_behalf_ability' => 'on-my-behalf/create-post']);
 $editor = $query($x->query('//a[text()="Manage access"]')->item(0)->getAttribute('href'));
 $assert(
     ($editor[ActionListTable::APPLICATION_SEARCH] ?? '') === 'Editorial'
-        && ($editor['s'] ?? '') === 'vendor/tool-a'
+        && ($editor['s'] ?? '') === 'on-my-behalf/create-post'
         && !isset($editor['on_my_behalf_type']),
     'Management links from filtered Applications carry its return search separately from the ability search.',
 );
 [, $x] = $render($editor, 'actions');
 $assert(
-    $ids($x) === ['vendor/tool-a']
-        && $x->query('//input[@type="search" and @value="vendor/tool-a"]')->length === 1,
+    $ids($x) === ['on-my-behalf/create-post']
+        && $x->query('//input[@type="search" and @value="on-my-behalf/create-post"]')->length === 1,
     'Following the Management link from Applications lands on the searched ability.',
 );
 $back = $query(
@@ -354,7 +366,7 @@ $back = $query(
 );
 $assert(
     ($back['s'] ?? '') === 'Editorial'
-        && ($back['on_my_behalf_ability'] ?? '') === 'vendor/tool-a'
+        && ($back['on_my_behalf_ability'] ?? '') === 'on-my-behalf/create-post'
         && !isset($back[ActionListTable::APPLICATION_SEARCH]),
     'Back restores both Applications filters instead of the editor search.',
 );
@@ -379,7 +391,7 @@ $assert(
     ],
     'actions',
 );
-$assert($ids($x) === ['vendor/resource-a'], 'Saved allowed status intersects the selected type.');
+$assert($ids($x) === ['on-my-behalf/get-media'], 'Saved allowed status intersects the selected type.');
 [, $x] = $render(
     [
         'on_my_behalf_connection' => 'alpha',
@@ -390,11 +402,11 @@ $assert($ids($x) === ['vendor/resource-a'], 'Saved allowed status intersects the
 );
 $assert(count($ids($x)) === 4, 'Invalid categories cannot widen the valid type filter.');
 [, $x] = $render(
-    ['on_my_behalf_connection' => 'alpha', 's' => 'vendor/resource', 'on_my_behalf_category' => 'native'],
+    ['on_my_behalf_connection' => 'alpha', 's' => 'resource', 'on_my_behalf_category' => 'native'],
     'actions',
 );
 $assert(
-    $ids($x) === ['vendor/resource-a', 'vendor/resource-b', 'vendor/resource-z']
+    $ids($x) === ['on-my-behalf/get-media', 'on-my-behalf/search-media', 'on-my-behalf/upload-media']
         && $x->query('//select[@name="on_my_behalf_category"]/option[@selected and @value="native"]')->length ===
             1,
     'A valid category intersects the normal substring search.',
@@ -402,8 +414,8 @@ $assert(
 $views = '//ul[@class="subsubsub"]';
 foreach (
     [
-        ['s' => 'vendor/resource-z'],
-        ['s' => 'vendor/resource-z', 'on_my_behalf_status' => 'all'],
+        ['s' => 'on-my-behalf/upload-media'],
+        ['s' => 'on-my-behalf/upload-media', 'on_my_behalf_status' => 'all'],
         ['on_my_behalf_type' => 'resource'],
         ['on_my_behalf_category' => 'native'],
     ] as $filter
@@ -414,7 +426,7 @@ foreach (
         'An unrestricted status with a search or filter does not mark All as current.',
     );
 }
-foreach (['allowed' => 'vendor/resource-a', 'not-allowed' => 'vendor/resource-z'] as $status => $term) {
+foreach (['allowed' => 'on-my-behalf/get-media', 'not-allowed' => 'on-my-behalf/upload-media'] as $status => $term) {
     $search = array_replace($editor, [
         's' => $term,
         'on_my_behalf_status' => $status,
@@ -456,7 +468,7 @@ foreach (['allowed' => 'vendor/resource-a', 'not-allowed' => 'vendor/resource-z'
         $x->query('//a[normalize-space(text())="Back to Applications"]')->item(0)->getAttribute('href'),
     );
     $assert(
-        ($back['s'] ?? '') === 'Editorial' && ($back['on_my_behalf_ability'] ?? '') === 'vendor/tool-a',
+        ($back['s'] ?? '') === 'Editorial' && ($back['on_my_behalf_ability'] ?? '') === 'on-my-behalf/create-post',
         'All does not clear unrelated Back to Applications context.',
     );
 }
@@ -488,18 +500,18 @@ $post = [
     'on_my_behalf_connection' => 'alpha',
     'on_my_behalf_access_form' => 'actions',
     'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
-    'on_my_behalf_choose_ability' => 'vendor/resource-z',
+    'on_my_behalf_choose_ability' => 'on-my-behalf/upload-media',
     'on_my_behalf_type' => '',
     ActionListTable::APPLICATION_SEARCH => 'Editorial',
-    'on_my_behalf_selected_actions' => ['vendor/tool-z'],
+    'on_my_behalf_selected_actions' => ['on-my-behalf/trash-post'],
     'filter_action' => 'Filter',
     's' => '',
     'paged' => '8',
 ];
 foreach (
     [
-        ['Filter', 'vendor/resource-z'],
-        ['Search abilities', 'vendor/tool-b'],
+        ['Filter', 'on-my-behalf/upload-media'],
+        ['Search abilities', 'on-my-behalf/update-post'],
         ['Search abilities', ''],
     ] as [$control, $term]
 ) {
@@ -524,7 +536,7 @@ foreach (
             && !isset($args['paged'])
             && ($args['s'] ?? null) === $term
             && ($args['on_my_behalf_type'] ?? null) === ''
-            && $args['on_my_behalf_choose_ability'] === 'vendor/resource-z'
+            && $args['on_my_behalf_choose_ability'] === 'on-my-behalf/upload-media'
             && $args[ActionListTable::APPLICATION_SEARCH] === 'Editorial',
         'Native ' .
             $control .

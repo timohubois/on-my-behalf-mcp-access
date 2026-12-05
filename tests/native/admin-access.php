@@ -334,48 +334,43 @@ try {
         'The registered page loads the owned assets and language-pack domain.',
     );
 
-    // Register a mixed catalog through the real native registry; the Adapter decides public visibility.
+    // The stock theme has no Flynt provider. Supply the reviewed resource and prompt for the native UI only.
     $category = $prefix;
     $registered = WP_Ability_Categories_Registry::get_instance()->register($category, [
         'label' => 'Fixture provider', 'description' => 'Test group',
     ]);
     $assert($registered !== null, 'Register the owned ability category.');
+    $upload = 'on-my-behalf/upload-media';
+    $write = 'on-my-behalf/update-post';
+    $resource = 'on-my-behalf/flynt-content-guide';
+    $promptId = 'on-my-behalf/compose-flynt-content';
+    $publicExternal = $prefix . '/public-tool';
+    $unreviewed = $prefix . '/private-tool';
     $descriptions = 'Full provider description <fixture> & data.';
-    $abilities = [];
     foreach (
         [
-        'read' => ['A fixture read', 'tool', true, ['edit_posts']],
-        'write' => ['Z fixture write', 'tool', true, []],
-        'resource' => ['A <fixture> resource', 'resource', true, []],
-        'prompt' => ['Fixture prompt', 'prompt', true, []],
-        'restricted' => ['Administrative fixture', 'tool', true, ['manage_options']],
-        'private' => ['Private fixture', 'tool', false, []],
-        'unsupported' => ['Unsupported fixture', 'unknown', true, []],
-        ] as $short => [$label, $type, $public, $caps]
+            $resource => ['A <fixture> resource', 'resource'],
+            $promptId => ['Fixture prompt', 'prompt'],
+            $publicExternal => ['Public external fixture', 'tool'],
+            $unreviewed => ['Private external fixture', 'tool'],
+        ] as $name => [$label, $type]
     ) {
-        $name = $prefix . '/' . $short;
-        $abilities[$short] = $name;
-        $mcp = ['public' => $public];
-        if ($short !== 'write') {
-            $mcp['type'] = $type;
-        }
         $assert(
             WP_Abilities_Registry::get_instance()->register($name, [
                 'label' => $label, 'description' => $descriptions, 'category' => $category,
                 'execute_callback' => '__return_null', 'permission_callback' => '__return_true',
-                'meta' => ['mcp' => $mcp, 'annotations' => ['readonly' => $short === 'read']],
-                'required_capabilities' => $caps,
+                'meta' => ['mcp' => ['public' => $name !== $unreviewed, 'type' => $type]],
             ]) instanceof WP_Ability,
-            'Register native fixture ability: ' . $short,
+            'Register native fixture ability: ' . $name,
         );
     }
-    ['read' => $read, 'write' => $write, 'resource' => $resource, 'prompt' => $promptId] = $abilities;
-    $restricted = $abilities['restricted'];
     $catalog = AbilityAccess::catalog();
     $assert(
-        ($catalog[$resource] ?? null) === wp_get_ability($resource) && isset($catalog[$write], $catalog[$promptId])
-            && !isset($catalog[$abilities['private']]) && !isset($catalog[$abilities['unsupported']]),
-        'The catalog retains original native objects and exposes default tools, not private or unknown types.',
+        isset($catalog[$upload], $catalog[$write], $catalog[$resource], $catalog[$promptId])
+            && $catalog[$resource] === wp_get_ability($resource)
+            && ($catalog[$publicExternal] ?? null) === wp_get_ability($publicExternal)
+            && !isset($catalog[$unreviewed]),
+        'The catalog preserves the public external provider object and excludes private abilities.',
     );
 
     // These are owned domain fixtures, not enrollments, credentials or pending consent records.
@@ -424,14 +419,13 @@ try {
         'resource' => Server::resource(), 'policy' => 'self-service', 'expires' => 0, 'revoked' => false,
         'abilities' => $allowed, 'fixture_internal' => 'private record marker',
     ];
-    $retired = $prefix . '/retired';
-    $alpha = $makeGrant('alpha', $editor, [$read, $retired]) + ['label' => $application];
-    $beta = array_replace($makeGrant('beta', $editor, [$read, $resource]), ['client_id' => $clientB['id']]);
+    $alpha = $makeGrant('alpha', $editor, [$upload, $unreviewed]) + ['label' => $application];
+    $beta = array_replace($makeGrant('beta', $editor, [$upload, $resource]), ['client_id' => $clientB['id']]);
     $empty = $makeGrant('empty', $editor, []) + ['label' => 'Laptop <fixture>'];
-    $old = array_replace($makeGrant('old', $editor, [$read]), ['resource' => 'https://old.example.test/mcp']);
-    $missing = array_replace($makeGrant('missing', $editor, [$read]), ['client_id' => $prefix . '-missing-client']);
-    $legacy = array_replace($makeGrant('legacy', $editor, [$read]), ['policy' => 'legacy']);
-    $foreign = $makeGrant('foreign', $other, [$read]);
+    $old = array_replace($makeGrant('old', $editor, [$upload]), ['resource' => 'https://old.example.test/mcp']);
+    $missing = array_replace($makeGrant('missing', $editor, [$upload]), ['client_id' => $prefix . '-missing-client']);
+    $legacy = array_replace($makeGrant('legacy', $editor, [$upload]), ['policy' => 'legacy']);
+    $foreign = $makeGrant('foreign', $other, [$upload]);
     $foreignTwo = $makeGrant('foreign-two', $other, [$resource]);
     foreach ([$alpha, $beta, $empty, $old, $missing, $legacy, $foreign, $foreignTwo] as $grant) {
         $seed('grant', $grant);
@@ -441,7 +435,7 @@ try {
     $before = $store->retainedRows();
     $view = ['view' => 'actions', 'on_my_behalf_connection' => $a];
 
-    // Applications metadata, bounded navigation, and the read-only mixed-provider catalog.
+    // Applications metadata, bounded navigation, and the read-only provider catalog.
     [$list, $listScreen] = $open(['view' => ['invalid'], 'orderby' => 'registered', 'order' => 'desc']);
     $rows = $appRows($list);
     $listSearch = $list->query('//form[@id="on-my-behalf-approvals-search"]');
@@ -466,7 +460,7 @@ try {
             && str_contains($listText, '1 no longer available') && $list->query('//textarea')->length === 0,
         'Populated Applications distinguishes unavailable approvals and abilities without a first-use card.',
     );
-    $filter = ['on_my_behalf_ability' => $read, 's' => 'Editorial'];
+    $filter = ['on_my_behalf_ability' => $upload, 's' => 'Editorial'];
     [$filtered] = $open($filter);
     $assert(
         $appRows($filtered) === [$a, $b]
@@ -482,32 +476,47 @@ try {
     );
     [$personal] = $open(['s' => 'Laptop']);
     $assert($appRows($personal) === [$empty['id']], 'Application search finds the individual approval label.');
-    $catalogQuery = ['view' => 'abilities', 'on_my_behalf_category' => $category];
-    [$browse, $catalogScreen] = $open($catalogQuery + ['on_my_behalf_connection' => $a, 'redirect_to' => '/ignored']);
+    $catalogQuery = ['view' => 'abilities'];
+    $catalogPageSize = static fn(): int => 100;
+    add_filter('on_my_behalf_actions_per_page', $catalogPageSize);
+    try {
+        [$browse, $catalogScreen] = $open(
+            $catalogQuery + [
+                'on_my_behalf_status' => 'all',
+                'on_my_behalf_connection' => $a,
+                'redirect_to' => '/ignored',
+            ],
+        );
+    } finally {
+        remove_filter('on_my_behalf_actions_per_page', $catalogPageSize);
+    }
     $assert(
-        $browse->query('//tr[@data-on-my-behalf-action]')->length === 5
+        $browse->query($abilityRow($unreviewed))->length === 0
+            && $browse->query($abilityRow($publicExternal))->length === 1
             && $browse->query('//form[@method="get"]')->length === 1
             && $browse->query('//input[@type="checkbox"] | //form[@method="post"]')->length === 0
             && $browse->query($abilityRow($resource) . '//td[@data-colname="Description"]')->item(0)?->textContent
                 === $descriptions,
-        'Catalog shows all original mixed-provider metadata with one independent read-only GET form.',
+        'Catalog renders original provider metadata, including public but not private third-party abilities.',
     );
-    [$resources] = $open($catalogQuery + ['on_my_behalf_type' => 'resource', 's' => $resource]);
+    [$resources] = $open($catalogQuery + [
+        'on_my_behalf_category' => $category, 'on_my_behalf_type' => 'resource', 's' => $resource,
+    ]);
     $assert(
         $resources->query('//tr[@data-on-my-behalf-action]')->length === 1
             && $resources->query($abilityRow($resource))->length === 1,
         'Category, type and search intersect on the catalog.',
     );
     $chooseLink = $browse->query($abilityRow($write) . '//a[text()="Choose an application"]')->item(0);
-    $multipleLink = $browse->query($abilityRow($read) . '//a[text()="View approvals"]')->item(0);
+    $multipleLink = $browse->query($abilityRow($upload) . '//a[text()="View approvals"]')->item(0);
     $oneLink = $browse->query($abilityRow($resource) . '//a[text()="Manage access"]')->item(0);
     $assert(
         $args($chooseLink->getAttribute('href'))['on_my_behalf_choose_ability'] === $write
-            && $args($multipleLink->getAttribute('href'))['on_my_behalf_ability'] === $read
+            && $args($multipleLink->getAttribute('href'))['on_my_behalf_ability'] === $upload
             && $args($oneLink->getAttribute('href'))['s'] === $resource,
         'Catalog sends zero, multiple and one matching approvals to their respective bounded navigation.',
     );
-    [$chooser] = $open($args($chooseLink->getAttribute('href')) + ['on_my_behalf_ability' => $read]);
+    [$chooser] = $open($args($chooseLink->getAttribute('href')) + ['on_my_behalf_ability' => $upload]);
     $assert(
         in_array($empty['id'], $appRows($chooser), true) && count($appRows($chooser)) === 3,
         'Reviewing an unapproved ability includes empty approvals and is not already-approved filtering.'
@@ -522,7 +531,7 @@ try {
     $bulkNavigation = $hidden($filteredEditor, $bulkForm);
     $assert(
         $bulkNavigation['on_my_behalf_status'] === 'allowed'
-            && $bulkNavigation['on_my_behalf_ability'] === $read
+            && $bulkNavigation['on_my_behalf_ability'] === $upload
             && $bulkNavigation[ActionListTable::APPLICATION_SEARCH] === 'Editorial'
             && !isset($bulkNavigation['redirect_to'])
             && !isset($bulkNavigation['on_my_behalf_choose_ability']),
@@ -533,11 +542,20 @@ try {
     $resetArgs = $args($resetLink->getAttribute('href'));
     $assert(
         array_intersect_key($args($back->getAttribute('href')), $filter) === $filter
-            && $filteredEditor->query('//input[@type="search" and @value="' . $read . '"]')->length === 1
+            && $filteredEditor->query('//input[@type="search" and @value="' . $upload . '"]')->length === 1
             && $filteredEditor->query('//li[@class="allowed"]/a[@aria-current="page"]')->length === 1
             && array_intersect_key($resetArgs, ['s' => true, 'on_my_behalf_status' => true]) === []
             && $resetArgs[ActionListTable::APPLICATION_SEARCH] === 'Editorial',
         'Editor search/status/All stay independent from application return context.',
+    );
+    [$outsideEditor] = $open($view + ['s' => $unreviewed]);
+    $assert(
+        $outsideEditor->query($abilityRow($unreviewed))->length === 0
+            && str_contains(
+                $outsideEditor->document->textContent,
+                'previously approved abilities are no longer offered',
+            ),
+        'A now-private ID already stored in the approval is unavailable, not an editable choice.',
     );
     [$legacyEditor] = $open(array_replace($view, ['on_my_behalf_connection' => $legacy['id']]));
     $assert(
@@ -636,14 +654,14 @@ try {
     foreach (
         [
             [array_replace($allow, ['on_my_behalf_connection' => $b]), 403],
-            [array_replace($allow, ['on_my_behalf_selected_actions' => [$restricted]]), 400],
+            [array_replace($allow, ['on_my_behalf_selected_actions' => [$unreviewed]]), 400],
             [$allow + ['filter_action' => 'Filter'], 400],
         ] as [$post, $status]
     ) {
         [, , $response] = $open($view, $post);
         $assert(
             $response['status'] === $status && $store->retainedRows() === $before,
-            'Swapped application nonce, missing capability and mixed filter/write intent cannot save.'
+            'Swapped application nonce, a private ability and mixed filter/write intent cannot save.'
         );
     }
     wp_set_current_user($admin);
@@ -677,7 +695,7 @@ try {
         'The controller leaves native Screen Options POST to core even with carried approval intent.'
     );
     [, , $response] = $open($view, $allow);
-    $saved = array_replace($alpha, ['abilities' => [$read, $retired, $write]]);
+    $saved = array_replace($alpha, ['abilities' => [$upload, $unreviewed, $write]]);
     $assert(
         $response['status'] === 302
             && wp_parse_url($response['location'], PHP_URL_FRAGMENT) === 'on-my-behalf-access-saved'
@@ -710,17 +728,40 @@ try {
     get_userdata($editor)->set_role('subscriber');
     wp_set_current_user(0);
     wp_set_current_user($editor);
-    [$demoted] = $open($view + ['on_my_behalf_status' => 'allowed', 's' => $read]);
-    $demotedRow = $abilityRow($read);
+    $demotedRow = $abilityRow($upload);
+    [$mine] = $open($catalogQuery + ['s' => $upload]);
+    $allLink = $mine->query('//li[@class="all"]/a')->item(0);
+    $assert(
+        $mine->query($demotedRow)->length === 0 && $allLink !== null
+            && $mine->query('//li[@class="mine"]/a[@aria-current="page"]')->length === 1,
+        'Capability loss hides the upload ability in the default personal catalog view.',
+    );
+    [$all] = $open($args($allLink->getAttribute('href')));
+    $assert(
+        $all->query($demotedRow . '//*[@data-on-my-behalf-unavailable]')->length === 1
+            && $all->query($demotedRow . '//a[text()="Choose an application"]')->length === 0
+            && $all->query($demotedRow . '//a[text()="View approvals"]')->length === 1,
+        'All shows the unapprovable native ability while retaining navigation to existing approvals.',
+    );
+    [$demoted] = $open($view + ['on_my_behalf_status' => 'allowed', 's' => $upload]);
     $remove = $demoted->query($demotedRow . '//button[@data-on-my-behalf-row-operation="disallow"]')->item(0);
     $assert(
         $remove !== null && $demoted->query($demotedRow . '//input[@type="checkbox"]')->length === 0
-            && $demoted->query($demotedRow . '//span[text()="Currently unavailable for this account"]')->length === 2,
-        'A saved ability that lost its native capability remains visible and can only be removed individually.',
+            && $demoted->query($demotedRow . '//strong[@data-on-my-behalf-unavailable]')->length === 2
+            && $demoted->query($demotedRow . '//span[@data-on-my-behalf-saved-approval]')->length === 2
+            && $demoted->query('//li[@class="allowed"]/a[@aria-current="page" and starts-with(.,"Approved")]')
+                ->length === 1,
+        'Approved keeps the unavailable saved choice, with separate status text on desktop and mobile.',
     );
     $removeForm = $demoted->query('//form[@id="' . $remove->getAttribute('form') . '"]')->item(0);
-    [, , $response] = $open($view, $hidden($demoted, $removeForm) + ['action' => 'disallow']);
-    $saved['abilities'] = [$retired, $write, $resource];
+    $demotedPost = $hidden($demoted, $removeForm);
+    [, , $response] = $open($view, $demotedPost + ['action' => 'allow']);
+    $assert(
+        $response['status'] === 400 && $store->get('grant', $a) === $saved,
+        'A carried Allow cannot reapprove a reviewed ability after the account loses its declared capability.',
+    );
+    [, , $response] = $open($view, $demotedPost + ['action' => 'disallow']);
+    $saved['abilities'] = [$unreviewed, $write, $resource];
     $assert(
         $response['status'] === 302 && $store->get('grant', $a) === $saved,
         'Explicit Disallow still works after capability loss and preserves other saved IDs.'
@@ -764,7 +805,8 @@ try {
     $assert(
         count($choiceNames) === count($candidates) && count(array_unique($choiceNames)) === count($candidates)
             && in_array($resource, $choiceNames, true) && in_array($promptId, $choiceNames, true)
-            && !in_array($read, $choiceNames, true) && !in_array($restricted, $choiceNames, true)
+            && in_array($publicExternal, $choiceNames, true)
+            && !in_array($upload, $choiceNames, true) && !in_array($unreviewed, $choiceNames, true)
             && $submitters->length === 3 && $submitters->item(0)->hasAttribute('disabled')
             && $submitters->item(0)->hasAttribute('hidden') && !$submitters->item(0)->hasAttribute('name')
             && $submitters->item(1)->getAttribute('value') === 'approve'
@@ -801,7 +843,7 @@ try {
     $customPresets = static fn(): array => [[
         'label' => 'Site review',
         'description' => 'Read the offered resource.',
-        'abilities' => [$resource, $restricted],
+        'abilities' => [$resource, $upload, $unreviewed],
     ]];
     add_filter('OnMyBehalf/consentAbilityPresets', $customPresets);
     try {

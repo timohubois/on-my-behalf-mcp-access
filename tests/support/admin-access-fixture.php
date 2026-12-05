@@ -369,13 +369,24 @@ function adminBundleFromOtherSalt(): string
     );
     return wp_json_encode(['version' => 1, 'ciphertext' => base64_encode($nonce . $ciphertext)]);
 }
-function wp_get_abilities(): array
+function wp_get_abilities(array $query = []): array
 {
     $GLOBALS['admin_state']['catalog_reads'] = ($GLOBALS['admin_state']['catalog_reads'] ?? 0) + 1;
     if ($GLOBALS['admin_state']['catalog_failure'] ?? false) {
         throw new RuntimeException('Private provider failure.');
     }
-    return $GLOBALS['admin_state']['catalog'];
+    $catalog = $GLOBALS['admin_state']['catalog'];
+    if (empty($query['has_required_capabilities'])) {
+        return $catalog;
+    }
+    return array_filter($catalog, static function (WP_Ability $ability): bool {
+        foreach ($GLOBALS['admin_state']['required_capabilities'][$ability->get_name()] ?? [] as $capability) {
+            if (!current_user_can($capability)) {
+                return false;
+            }
+        }
+        return true;
+    });
 }
 function wp_get_ability_category(string $key): object
 {
@@ -695,7 +706,7 @@ function adminSeed(string $kind, array $row): void
         'expires' => $row['expires'] ?? 0,
     ];
 }
-function adminGrant(string $id = 'alpha', int $uid = 7, array $abilities = ['native/read']): array
+function adminGrant(string $id = 'alpha', int $uid = 7, array $abilities = ['on-my-behalf/get-posts']): array
 {
     return [
         'id' => $id,
@@ -718,12 +729,17 @@ adminSeed('client', [
     'owner_id' => 7,
 ]);
 adminSeed('grant', adminGrant());
-adminSeed('grant', adminGrant('beta', 7, ['native/write']));
+adminSeed('grant', adminGrant('beta', 7, ['on-my-behalf/update-post']));
 adminSeed('grant', adminGrant('other-user', 8));
 $state['catalog'] = [
-    standaloneAbility('native/read', ['label' => 'Get <posts>']),
-    standaloneAbility('native/write'),
-    standaloneAbility('native/private', ['meta' => ['mcp' => ['public' => false]]]),
-    standaloneAbility('other/prompt', ['meta' => ['mcp' => ['public' => true, 'type' => 'prompt']]]),
+    standaloneAbility('on-my-behalf/get-posts', ['label' => 'Get <posts>']),
+    standaloneAbility('on-my-behalf/update-post'),
+    standaloneAbility('on-my-behalf/get-post-lock', ['meta' => ['mcp' => ['public' => false]]]),
+    standaloneAbility('on-my-behalf/flynt-content-guide', [
+        'meta' => ['mcp' => ['public' => true, 'type' => 'prompt']],
+    ]),
+    standaloneAbility('wp/get-site-info'),
+    standaloneAbility('vendor/legacy-tool'),
+    standaloneAbility('on-my-behalf/get-flynt-components'),
 ];
 $state['meta'][7]['_on_my_behalf_access_1'] = ['enabled' => false, 'abilities' => []];

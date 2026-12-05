@@ -65,22 +65,18 @@ final class ActionListTable extends WP_List_Table
             }
         }
 
-        if ($editable || $this->availableGrants !== []) {
-            try {
-                $this->approvalCandidates = array_fill_keys(AbilityAccess::allowedAbilities($userId), true);
-            } catch (\Throwable $error) {
-                if ($editable) {
-                    throw $error;
-                }
-                // Optional chooser links must not hide the general catalog or existing approvals.
-            }
-        }
+        $this->approvalCandidates = array_intersect_key(
+            array_fill_keys(AbilityAccess::allowedAbilities($userId), true),
+            $catalog,
+        );
         if ($editable) {
             // Keep saved public abilities visible even when the account can no longer approve them.
             $this->catalog = array_intersect_key(
                 $catalog,
                 $this->approvalCandidates + array_fill_keys($allowed, true),
             );
+        } else {
+            $this->query['on_my_behalf_status'] ??= $this->hasCatalogViews() ? 'mine' : 'all';
         }
 
         // Native search, headers and pagination read these globals. Supply only validated page navigation.
@@ -97,14 +93,11 @@ final class ActionListTable extends WP_List_Table
     {
         $valid = [];
         $choices = [
-            'on_my_behalf_status' => ['all', 'allowed', 'not-allowed'],
+            'on_my_behalf_status' => $editable ? ['all', 'allowed', 'not-allowed'] : ['all', 'mine'],
             'orderby' => ['action', 'namespace', 'category', 'type'],
             'on_my_behalf_type' => ['', 'tool', 'resource', 'prompt'],
             'order' => ['asc', 'desc'],
         ];
-        if (!$editable) {
-            unset($choices['on_my_behalf_status']);
-        }
         foreach ($choices as $key => $values) {
             if (is_string($query[$key] ?? null) && in_array($query[$key], $values, true)) {
                 $valid[$key] = $query[$key];
@@ -168,7 +161,11 @@ final class ActionListTable extends WP_List_Table
             if ($type !== '' && ($ability->get_meta()['mcp']['type'] ?? 'tool') !== $type) {
                 return false;
             }
-            $allowed = in_array($ability->get_name(), $this->allowed, true);
+            $name = $ability->get_name();
+            if ($view === 'mine' && !isset($this->approvalCandidates[$name])) {
+                return false;
+            }
+            $allowed = in_array($name, $this->allowed, true);
             if (($view === 'allowed' && !$allowed) || ($view === 'not-allowed' && $allowed)) {
                 return false;
             }
@@ -250,7 +247,7 @@ final class ActionListTable extends WP_List_Table
         $columns['title'] = __('Ability', 'on-my-behalf-mcp-access');
         $columns['type'] = __('Type', 'on-my-behalf-mcp-access');
         if ($this->editable) {
-            $columns['status'] = __('Saved access', 'on-my-behalf-mcp-access');
+            $columns['status'] = __('Status', 'on-my-behalf-mcp-access');
         } else {
             $columns['applications'] = __('Your approvals', 'on-my-behalf-mcp-access');
         }
@@ -270,11 +267,41 @@ final class ActionListTable extends WP_List_Table
         ];
     }
 
+    public function hasCatalogViews(): bool
+    {
+        return !$this->editable && count($this->catalog) !== count($this->approvalCandidates);
+    }
+
+    private function catalogViews(): array
+    {
+        if (!$this->hasCatalogViews()) {
+            return [];
+        }
+        $items = [
+            'all' => [__('All', 'on-my-behalf-mcp-access'), count($this->catalog)],
+            'mine' => [__('Mine', 'on-my-behalf-mcp-access'), count($this->approvalCandidates)],
+        ];
+        $query = $this->query;
+        unset($query['paged']);
+        // add_query_arg() does not encode new values; keep the search intact when switching views.
+        $query = array_map(static fn(string|int $value): string => rawurlencode((string) $value), $query);
+        $links = [];
+        foreach ($items as $view => [$label, $count]) {
+            $links[$view] = [
+                'url' => add_query_arg(['on_my_behalf_status' => $view] + $query, $this->baseUrl()),
+                'label' => esc_html($label) . ' <span class="count">(' .
+                    esc_html(number_format_i18n($count)) . ')</span>',
+                'current' => $view === $this->query['on_my_behalf_status'],
+            ];
+        }
+        return $this->get_views_links($links);
+    }
+
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Required WP_List_Table override.
     protected function get_views(): array
     {
         if (!$this->editable) {
-            return [];
+            return $this->catalogViews();
         }
         $counts = ['all' => count($this->catalog), 'allowed' => 0, 'not-allowed' => 0];
         foreach ($this->catalog as $ability) {
@@ -286,8 +313,8 @@ final class ActionListTable extends WP_List_Table
         }
         $labels = [
             'all' => __('All', 'on-my-behalf-mcp-access'),
-            'allowed' => __('Allowed', 'on-my-behalf-mcp-access'),
-            'not-allowed' => __('Not allowed', 'on-my-behalf-mcp-access'),
+            'allowed' => __('Approved', 'on-my-behalf-mcp-access'),
+            'not-allowed' => __('Not approved', 'on-my-behalf-mcp-access'),
         ];
         $links = [];
         $filtered =
@@ -434,13 +461,19 @@ final class ActionListTable extends WP_List_Table
     protected function column_default(mixed $item, mixed $column_name): void
     {
         if ($column_name === 'title') {
+            $name = $item->get_name();
             echo '<strong>' . esc_html($item->get_label()) . '</strong>';
-            echo '<p class="description on-my-behalf-ability-id">' . esc_html($item->get_name()) . '</p>';
+            if (!$this->editable && !isset($this->approvalCandidates[$name])) {
+                echo '<p class="description on-my-behalf-ability-id" data-on-my-behalf-unavailable>' .
+                    esc_html__('Unavailable', 'on-my-behalf-mcp-access') .
+                    '</p>';
+            }
+            echo '<p class="description on-my-behalf-ability-id">' . esc_html($name) . '</p>';
             if ($this->editable) {
                 echo '<p class="on-my-behalf-mobile-status"><span class="screen-reader-text">' .
-                    esc_html__('Saved access:', 'on-my-behalf-mcp-access') .
+                    esc_html__('Status:', 'on-my-behalf-mcp-access') .
                     ' </span>';
-                $this->savedStatus($item);
+                $this->renderStatus($item);
                 echo '</p>';
             }
             return;
@@ -479,7 +512,7 @@ final class ActionListTable extends WP_List_Table
             return;
         }
         if ($column_name === 'status') {
-            $this->savedStatus($item);
+            $this->renderStatus($item);
             return;
         }
         if ($column_name === 'description') {
@@ -491,22 +524,26 @@ final class ActionListTable extends WP_List_Table
         }
     }
 
-    private function savedStatus(WP_Ability $ability): void
+    private function renderStatus(WP_Ability $ability): void
     {
-        if (in_array($ability->get_name(), $this->allowed, true)) {
-            echo '<strong data-on-my-behalf-action-status="allowed">' .
-                esc_html__('Allowed', 'on-my-behalf-mcp-access') .
-                '</strong>';
-            if (!isset($this->approvalCandidates[$ability->get_name()])) {
-                echo ' <span class="description">' .
-                    esc_html__('Currently unavailable for this account', 'on-my-behalf-mcp-access') .
-                    '</span>';
-            }
+        $name = $ability->get_name();
+        if (!in_array($name, $this->allowed, true)) {
+            echo '<span data-on-my-behalf-action-status="not-allowed">' .
+                esc_html__('Not approved', 'on-my-behalf-mcp-access') .
+                '</span>';
             return;
         }
-        echo '<span data-on-my-behalf-action-status="not-allowed">' .
-            esc_html__('Not allowed', 'on-my-behalf-mcp-access') .
-            '</span>';
+        if (!isset($this->approvalCandidates[$name])) {
+            echo '<strong data-on-my-behalf-unavailable>' .
+                esc_html__('Unavailable', 'on-my-behalf-mcp-access') .
+                '</strong> <span class="description" data-on-my-behalf-saved-approval>' .
+                esc_html__('Approval saved', 'on-my-behalf-mcp-access') .
+                '</span>';
+            return;
+        }
+        echo '<strong data-on-my-behalf-action-status="allowed">' .
+            esc_html__('Allowed', 'on-my-behalf-mcp-access') .
+            '</strong>';
     }
 
     public function hasAvailableApprovals(): bool

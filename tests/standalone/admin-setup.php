@@ -349,7 +349,7 @@ foreach (['POST', 'PUT'] as $method) {
         'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
         'on_my_behalf_apply' => '1',
         'action' => 'allow',
-        'on_my_behalf_selected_actions' => ['native/write'],
+        'on_my_behalf_selected_actions' => ['on-my-behalf/update-post'],
     ];
     $_GET = $getArgs;
     $_POST = $formFields;

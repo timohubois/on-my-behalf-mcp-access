@@ -165,7 +165,7 @@ $state['on_transaction'] = static function (): void {
 };
 $writes = SelfServiceAdminDB::$writes;
 try {
-    Approvals::updateAbilities(7, 'alpha', ['native/write'], 'allow');
+    Approvals::updateAbilities(7, 'alpha', ['on-my-behalf/update-post'], 'allow');
     throw new RuntimeException('Allow unexpectedly succeeded.');
 } catch (InvalidArgumentException) {
     $assert(SelfServiceAdminDB::$writes === $writes, 'Allow rechecks availability inside the transaction.');
@@ -192,6 +192,6 @@ $assert(
         && !str_contains($editor, 'data-on-my-behalf-row-operation="allow"'),
     'A disabled user sees the saved approval and its Disallow control.',
 );
-$grant = Approvals::updateAbilities(7, 'alpha', ['native/read'], 'disallow');
+$grant = Approvals::updateAbilities(7, 'alpha', ['on-my-behalf/get-posts'], 'disallow');
 $assert($grant['abilities'] === [], 'A disabled user can still reduce personal approval.');
 echo "Administrative revocation, authority, snapshot and explicit-principal checks passed (standalone doubles).\n";

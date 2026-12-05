@@ -25,7 +25,7 @@ body.on-my-behalf-access-page.admin-color-fresh { --wp-admin-theme-color: #007cb
 .on-my-behalf-application-actions .row-actions button[data-on-my-behalf-row-operation="allow"] { color: #007017; }
 /* Use the same lightness step as core's scheme-styled destructive actions. Keep the native focus ring. */
 .on-my-behalf-application-actions .row-actions button[data-on-my-behalf-row-operation="allow"]:is(:hover, :focus, :active) { color: #003d0d; }
-.on-my-behalf-application-actions [data-on-my-behalf-action-status="not-allowed"] { color: #b32d2e; }
+.on-my-behalf-application-actions [data-on-my-behalf-saved-approval] { display: block; font-size: 0.9em; }
 .on-my-behalf-admin .on-my-behalf-mobile-status { display: none; }
 .on-my-behalf-admin :is(.on-my-behalf-ability-id, .on-my-behalf-addresses) { margin: 0; }
 .on-my-behalf-addresses li { margin: 0.25em 0; }

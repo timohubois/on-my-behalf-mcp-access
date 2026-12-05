@@ -178,8 +178,8 @@ $state['ssl'] = str_starts_with($website, 'https:');
 $state['read'] = true;
 $state['url_overrides'] = [];
 $state['catalog'] = [
-    'native/read' => \OnMyBehalf\Tests\standaloneAbility('native/read'),
-    'native/write' => \OnMyBehalf\Tests\standaloneAbility('native/write'),
+    'on-my-behalf/get-posts' => \OnMyBehalf\Tests\standaloneAbility('on-my-behalf/get-posts'),
+    'on-my-behalf/update-post' => \OnMyBehalf\Tests\standaloneAbility('on-my-behalf/update-post'),
 ];
 $_SERVER = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => $authority($website)];
 if ($case === 'unset') {
@@ -292,9 +292,9 @@ $assert(
     $browser->validGrant($grant) && !$machine->validGrant($grant),
     'The caller explicitly selects the repository request context.',
 );
-$changed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $grant['id'], ['native/write'], 'allow');
+$changed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $grant['id'], ['on-my-behalf/update-post'], 'allow');
 $assert(
-    $changed['abilities'] === ['native/read', 'native/write'],
+    $changed['abilities'] === ['on-my-behalf/get-posts', 'on-my-behalf/update-post'],
     'Native access management can allow an ability on its own machine-bound grant.',
 );
 $_SERVER['HTTP_HOST'] = $authority($expected);

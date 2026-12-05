@@ -85,7 +85,7 @@ $otherClient = $client;
 $otherClient['id'] = 'client-b';
 $otherClient['redirects'] = ['https://notes.test/second?one=1&two=2', 'http://127.0.0.1:61731/callback'];
 adminSeed('client', $otherClient);
-$beta = adminGrant('beta', 7, ['native/write']);
+$beta = adminGrant('beta', 7, ['on-my-behalf/update-post']);
 $beta['client_id'] = 'client-b';
 adminSeed('grant', $beta);
 $before = SelfServiceAdminDB::$rows;
@@ -124,15 +124,15 @@ foreach ($x->query('//tr[@data-on-my-behalf-action]') as $row) {
         'Applications contains only the saved approval summary, with actions under Title.',
     );
 }
-$read = $cell($x, 'native/read');
-$edit = $x->query('.//a', $title($x, 'native/read'))->item(0);
+$read = $cell($x, 'on-my-behalf/get-posts');
+$edit = $x->query('.//a', $title($x, 'on-my-behalf/get-posts'))->item(0);
 $args = $query($edit->getAttribute('href'));
 $assert(
     str_contains($read->textContent, 'Editorial <Studio>')
         && $args['on_my_behalf_connection'] === 'alpha'
         && $args['view'] === 'actions'
         && $args['user_id'] === '7'
-        && $args['s'] === 'native/read'
+        && $args['s'] === 'on-my-behalf/get-posts'
         && !isset($args['on_my_behalf_ability'])
         && !isset($args['on_my_behalf_type']),
     'One approval links to the ordinary ability search within that approval, without an extra filter.',
@@ -145,14 +145,14 @@ $assert(
 );
 [, $searchPage] = $render('actions', $args);
 $assert(
-    $searchPage->query('//input[@type="search" and @value="native/read"]')->length === 1
+    $searchPage->query('//input[@type="search" and @value="on-my-behalf/get-posts"]')->length === 1
         && $searchPage->query('//tr[@data-on-my-behalf-action]')->length === 1
-        && $searchPage->query('//tr[@data-on-my-behalf-id="native/read"]')->length === 1,
+        && $searchPage->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]')->length === 1,
     'Following the catalog link displays the ordinary search field and the matching result.',
 );
 [$html, $x] = $render('abilities', ['on_my_behalf_type' => 'prompt']);
-$none = $cell($x, 'other/prompt');
-$choose = $x->query('.//a[text()="Choose an application"]', $title($x, 'other/prompt'))->item(0);
+$none = $cell($x, 'on-my-behalf/flynt-content-guide');
+$choose = $x->query('.//a[text()="Choose an application"]', $title($x, 'on-my-behalf/flynt-content-guide'))->item(0);
 $args = $query($choose->getAttribute('href'));
 $assert(
     $none->firstChild->textContent === 'No approvals'
@@ -160,13 +160,13 @@ $assert(
             'page' => 'on-my-behalf-access',
             'user_id' => '7',
             'view' => 'applications',
-            'on_my_behalf_choose_ability' => 'other/prompt',
+            'on_my_behalf_choose_ability' => 'on-my-behalf/flynt-content-guide',
         ],
     'An unapproved ability keeps its no-approvals state and links to the own application chooser, not an empty ' .
     'approved-only filter.',
 );
 $assert(
-    $choose->getAttribute('aria-label') === 'Choose an application for other/prompt'
+    $choose->getAttribute('aria-label') === 'Choose an application for on-my-behalf/flynt-content-guide'
         && $x->query('.//form | .//button | .//input', $none)->length === 0,
     'The chooser is an accessible navigation link, not an implicit approval or new mutation control.',
 );
@@ -245,7 +245,7 @@ $assert(
         && $editor->query('//details')->length === 0,
     'Manage access exposes the exact reference and full registered callbacks as text.',
 );
-[, $filtered] = $render('applications', ['on_my_behalf_ability' => 'native/read']);
+[, $filtered] = $render('applications', ['on_my_behalf_ability' => 'on-my-behalf/get-posts']);
 $assert(
     $filtered->query('//tr[@data-on-my-behalf-approval]')->length === 1
         && $filtered->query('//tr[@data-on-my-behalf-approval]//p/code[text()="alpha"]')->length === 1,
@@ -328,12 +328,12 @@ $assert(
     'The shared read exposes only supported, non-revoked own grants.',
 );
 [$html, $x] = $render();
-$read = $cell($x, 'native/read');
-$link = $x->query('.//div[@class="row-actions"]//a', $title($x, 'native/read'))->item(0);
+$read = $cell($x, 'on-my-behalf/get-posts');
+$link = $x->query('.//div[@class="row-actions"]//a', $title($x, 'on-my-behalf/get-posts'))->item(0);
 $args = $query($link->getAttribute('href'));
 $assert(
     $read->textContent === '2 approvals'
-        && $args['on_my_behalf_ability'] === 'native/read'
+        && $args['on_my_behalf_ability'] === 'on-my-behalf/get-posts'
         && $args['view'] === 'applications',
     'Multiple grants of the same client count as approvals, not invented distinct applications.',
 );
@@ -353,7 +353,7 @@ $assert(
     'Registration alone, foreign-user, revoked-client and old-resource approvals cannot inflate the catalog count.',
 );
 
-[$html, $x] = $render('applications', ['on_my_behalf_ability' => 'native/read']);
+[$html, $x] = $render('applications', ['on_my_behalf_ability' => 'on-my-behalf/get-posts']);
 $rows = $x->query('//tr[@data-on-my-behalf-approval]');
 $assert($rows->length === 2, 'The count destination contains exactly the same current-server approvals.');
 $headers = [];
@@ -380,13 +380,14 @@ foreach ($rows as $row) {
     );
 }
 [$html, $x] = $render('applications', [
-    'on_my_behalf_ability' => 'native/read',
+    'on_my_behalf_ability' => 'on-my-behalf/get-posts',
     'on_my_behalf_connection' => 'gamma',
     'on_my_behalf_view' => 'revoke',
 ]);
 $assert(
     $x->query(
-        '//form[@id="on-my-behalf-revoke-confirmation"]/input[@name="on_my_behalf_ability" and @value="native/read"]',
+        '//form[@id="on-my-behalf-revoke-confirmation"]' .
+        '/input[@name="on_my_behalf_ability" and @value="on-my-behalf/get-posts"]',
     )->length === 1,
     'No-JavaScript confirmation carries the approved-ability filter.',
 );
@@ -425,7 +426,7 @@ $assert(
     'An unavailable registration has one explanation, without exposing invalid addresses or a misleading ' .
     'ability count.',
 );
-$missing = adminGrant('missing-abilities', 7, ['native/read', 'removed/one', 'removed/two']);
+$missing = adminGrant('missing-abilities', 7, ['on-my-behalf/get-posts', 'removed/one', 'removed/two']);
 adminSeed('grant', $missing);
 [$html, $x] = $render('applications');
 $missingRow = $x->query('//tr[@id="on-my-behalf-approval-missing-abilities"]')->item(0);
@@ -484,9 +485,9 @@ $assert(
     'Back to applications targets the canonical own-account list without browser-history or mutation intent.',
 );
 $assert(
-    $x->query('//thead/tr/th[contains(@class,"column-status")]')->length === 1
+    $x->query('//thead/tr/th[contains(@class,"column-status") and normalize-space(.)="Status"]')->length === 1
         && $x->query('//thead/tr/th[contains(@class,"column-applications")]')->length === 0,
-    'The editor keeps its meaningful Allowed/Not allowed status, not a repeated application column.',
+    'The application editor shows current status rather than repeating the catalog approvals column.',
 );
 $headers = [];
 // Core renders the checkbox header as a table cell, not a column heading.
@@ -517,8 +518,8 @@ update_user_meta(7, $legacyColumns, ['namespace', 'category']);
 $assert(
     $x->query('//thead/tr/th[@id="category" and contains(@class,"hidden")]')->length === 0
         && $x->query('//*[contains(@class,"column-namespace")]')->length === 0
-        && $x->query('./p[@class="description on-my-behalf-ability-id"]', $title($x, 'native/read'))->item(0)
-            ->textContent === 'native/read',
+        && $x->query('./p[@class="description on-my-behalf-ability-id"]', $title($x, 'on-my-behalf/get-posts'))->item(0)
+            ->textContent === 'on-my-behalf/get-posts',
     'The editor keeps its own defaults and shows the full ID beneath Title.',
 );
 $assert(
@@ -658,7 +659,7 @@ $empty = adminGrant('empty-approval');
 $empty['abilities'] = [];
 adminSeed('grant', $empty);
 [$html, $x] = $render();
-$choose = $x->query('.//a[text()="Choose an application"]', $title($x, 'native/read'))->item(0);
+$choose = $x->query('.//a[text()="Choose an application"]', $title($x, 'on-my-behalf/get-posts'))->item(0);
 $assert(
     $choose !== null && $choose->getAttribute('aria-label') === 'Choose an application for Get <posts>',
     'An available approval with zero abilities still offers the application chooser.',
@@ -668,14 +669,14 @@ SelfServiceAdminDB::$rows = $before;
 SelfServiceAdminDB::$table = false;
 [$html, $x] = $render();
 $assert(
-    $x->query('//tr[@data-on-my-behalf-action]')->length === 3
-        && $cell($x, 'native/read')->textContent === 'Unavailable'
+    $x->query('//tr[@data-on-my-behalf-action]')->length === count(OnMyBehalf\Utils\AbilityAccess::catalog())
+        && $cell($x, 'on-my-behalf/get-posts')->textContent === 'Unavailable'
         && str_contains($html, 'Application approvals could not be loaded.'),
     'Missing expected storage cannot hide actions or falsely report no approvals.',
 );
 $assert(
-    $x->query('.//div[@class="row-actions"]', $title($x, 'native/read'))->length === 0
-        && $x->query('.//button[@class="toggle-row"]', $title($x, 'native/read'))->length === 1,
+    $x->query('.//div[@class="row-actions"]', $title($x, 'on-my-behalf/get-posts'))->length === 0
+        && $x->query('.//button[@class="toggle-row"]', $title($x, 'on-my-behalf/get-posts'))->length === 1,
     'Unavailable approval context offers no invented row action while retaining native mobile disclosure.',
 );
 [$html, $x] = $render('applications');
@@ -687,7 +688,7 @@ $assert(
 $state['ready'] = false;
 [$html, $x] = $render();
 $assert(
-    $cell($x, 'native/read')->firstChild->textContent === 'No approvals'
+    $cell($x, 'on-my-behalf/get-posts')->firstChild->textContent === 'No approvals'
         && $x->query('//a[text()="Connection setup" and contains(@href,"view=setup")]')->length === 1
         && !str_contains($html, 'Application approvals could not be loaded.'),
     'A genuinely unconfigured site without a table still has a usable catalog and setup guidance.',
@@ -706,8 +707,8 @@ SelfServiceAdminDB::$table = true;
 SelfServiceAdminDB::$rows['grant:alpha']['data'] = '{';
 [$html, $x] = $render();
 $assert(
-    $x->query('//tr[@data-on-my-behalf-action]')->length === 3
-        && $cell($x, 'native/read')->textContent === 'Unavailable',
+    $x->query('//tr[@data-on-my-behalf-action]')->length === count(OnMyBehalf\Utils\AbilityAccess::catalog())
+        && $cell($x, 'on-my-behalf/get-posts')->textContent === 'Unavailable',
     'Corrupt approval JSON produces unavailable context, not false empty state or a lost catalog.',
 );
 [$html, $x] = $render('applications');

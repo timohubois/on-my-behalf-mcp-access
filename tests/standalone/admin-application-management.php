@@ -460,7 +460,7 @@ SelfServiceAdminDB::$readBackAfter = PHP_INT_MAX;
 // Single-row revocation reuses the same exact-target confirmation and save handler.
 $context = [
     's' => 'Editorial',
-    'on_my_behalf_ability' => 'native/read',
+    'on_my_behalf_ability' => 'on-my-behalf/get-posts',
     'orderby' => 'registered',
     'order' => 'desc',
     'paged' => '2',

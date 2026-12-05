@@ -20,9 +20,9 @@ Registration alone grants no account access. Do not use the return address as a 
 
 ### Review the request
 
-When Flynt guidance and ACF saving are available to your account, **Flynt editing** can select the available abilities for content creation and editing, ACF fields, media, revisions and shareable draft previews. This can allow edits to live content and links that let anyone with the URL view a draft. The Flynt shortcut does not select Trash, Restore from Trash or the theme component registry.
+When Flynt guidance and ACF saving are available to your account, **Flynt editing** can select the available abilities for content creation and editing, ACF fields, media, revisions and shareable draft previews. This can allow edits to live content and links that let anyone with the URL view a draft. The Flynt shortcut does not select Trash or Restore from Trash.
 
-**YOLO** adds every ability offered to your account, including eligible abilities from WordPress and other plugins. It can expose private data, change live content, move content to Trash or create shareable draft links. Both shortcuts only check boxes. You can uncheck any ability before approving, and the approval does not include abilities added later.
+**YOLO** adds every ability offered to your account, including eligible WordPress and third-party abilities. Depending on the providers, this can expose private data or settings, change live content, move content to Trash or create shareable draft links. Both shortcuts only check boxes. You can uncheck any ability before approving, and the approval does not include abilities added later.
 
 The provider's read-only labels are hints, not permission rules or promises about what an application can share. Search matches titles, IDs and descriptions. **Review selected abilities** shows every selected ability with its description and type, including choices hidden by the search. You can remove individual choices before approving. Approving with nothing selected grants no abilities. Without JavaScript, use the same individual checkboxes and the native approval form. If WordPress reports that the consent form was incomplete, use your browser’s Back button and try again with fewer abilities or with JavaScript enabled.
 
@@ -31,8 +31,8 @@ The provider's read-only labels are hints, not permission rules or promises abou
 ## Manage your approval
 
 - **Applications** lists your account's supported approvals, not live connections. Personal labels do not verify software identity; callback addresses are identifying context, not trusted links. A site operator who can edit another user may revoke that user's approvals from **Edit User**, but cannot approve an app or change its allowed abilities on their behalf.
-- **Abilities** lists eligible tools/resources/prompts across providers. Search, Type and category filters affect navigation only. Prompt retrieval neither runs nor approves suggested tools.
-- **Manage access** shows abilities your account can allow and any still-listed abilities you already allowed. Checkboxes select rows; explicit Allow/Disallow or bulk Apply changes only those exact IDs. If your account loses a required capability, the saved ability is marked unavailable and you can still disallow it. Off-page and unselected approvals are unchanged.
+- **Abilities** lists MCP-exposed tools, resources and prompts from the available providers. **Mine** shows what your account can approve and is the default when it differs from **All**, the site's full MCP catalog. Search, type and category only affect the list. Prompt retrieval neither runs nor approves suggested tools.
+- **Manage access** shows abilities your account can allow and any still-listed abilities you already allowed. **Approved** and **Not approved** filter by saved approval. If your account loses a required capability, **Status** shows **Unavailable** and **Approval saved**; you can still **Disallow** the ability. Checkboxes select rows; explicit Allow/Disallow or bulk Apply changes only those exact IDs. Off-page and unselected approvals are unchanged.
 - Catalog links open an approval editor, a filtered Applications list or advisory **Review access for** context. With no available approval they lead to Setup. No navigation link preselects permission checkboxes or grants access.
 - **Revoke** withdraws the approval and its credential authority, without undoing completed edits. Disconnect the client as well.
 
@@ -46,9 +46,9 @@ If the MCP address changes, copy its new value from **Setup** and reconnect from
 
 ## Draft previews
 
-An approved application can use **Create agent preview link** if the approving account can edit the draft. Ask before sharing a draft without WordPress login. Trusted local STDIO and direct native calls do not issue shareable links; editors can use WordPress's normal signed-in Preview instead.
+An approved application can use **Create agent preview link** if the approving account can edit the draft post or page. Ask before sharing a draft without WordPress login. Trusted local STDIO and direct native calls do not issue shareable links; editors can use WordPress's normal signed-in Preview instead.
 
-Anyone holding the link can open it without signing in for **one hour after issuance**. It renders the latest saved draft through the native WordPress frontend and the active theme, including ACF where the theme uses it. It is not a frozen snapshot, an unsaved or revision preview, or approval to publish. The target must still be a saved draft of a frontend-viewable post type; attachments and revisions are excluded. Saving changes to an already published page is not a private working copy.
+Anyone holding the link can open it without signing in for **one hour after issuance**. It renders the latest saved draft through the native WordPress frontend and the active theme, including ACF where the theme uses it. It is not a frozen snapshot, an unsaved or revision preview, or approval to publish. The target must still be a saved draft of a frontend-viewable post or page. Saving changes to an already published page is not a private working copy.
 
 Every open checks the signature and the same live approval and application registration. The approval must still include the preview action. Before expiry the link grants access only while the approving WordPress account remains eligible and able to edit this specific draft. There is no cached authorization across opens. Revoking the approval stops its links; a new approval does not reactivate them. Disallowing the preview action blocks opens while it is disallowed. If preview is reallowed **on the same approval** before expiry, an existing link can grant access again. The same applies if eligibility or object permission returns, or the post returns to draft status before expiry.
 
