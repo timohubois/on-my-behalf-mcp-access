@@ -176,21 +176,17 @@ try {
     $server = new Server();
     $failure = new WP_Error('fixture_rest_restriction', 'Existing native REST authentication restriction.');
     $assert(
-        $server->determineUser(0) === 0
+        get_current_user_id() === 0 && Server::connection() === null
             && $server->authenticationErrors(null) === null
             && $server->authenticationErrors($failure) === $failure,
         'The document is outside managed bearer auth and preserves existing WordPress REST failures.',
     );
     $GLOBALS['wp']->set_query_var('rest_route', '/on-my-behalf/v1/mcp');
-    $error = $server->authenticationErrors(null);
     $assert(
-        $error instanceof WP_Error
-            && $error->get_error_code() === 'on_my_behalf_invalid_bearer'
-            && $error->get_error_data()['status'] === 401
-            && str_contains($error->get_error_message(), 'Connect through your MCP application.'),
-        'The managed endpoint remains private and explains how to connect.',
+        $server->authenticationErrors(null) === null && Server::connection() === null,
+        'A preliminary query variable alone cannot turn an internal request into managed HTTP.',
     );
-    $assert($secretReads === 0, 'Public instructions and missing-token denial do not query OAuth storage.');
+    $assert($secretReads === 0, 'Public instructions and preliminary routing do not query OAuth storage.');
 } finally {
     remove_filter('query', $observeStorage);
     remove_filter('user_has_cap', $denyRead, 10);

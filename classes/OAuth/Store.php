@@ -500,73 +500,101 @@ final class Store
         $this->transaction(function () use ($identity): void {
             Runtime::assertIdentity($identity, $this);
             $wpdb = $this->connection();
-            // Only newly written, identity-tagged temporary protocol records have provable ownership.
-            $rows = $wpdb->get_results(
+            $now = time();
+            $protocolRows = $wpdb->get_results(
                 $wpdb->prepare(
                     "SELECT kind, id, data, expires FROM %i WHERE kind IN ('code','token','refresh','consent') " .
                     "AND expires>0 AND expires<=%d",
                     $this->table,
-                    time(),
+                    $now,
                 ),
                 ARRAY_A,
             );
             $this->confirmRead();
-            foreach ($rows as $row) {
-                $kind = $row['kind'];
-                $length = 80;
-                if ($kind === 'consent') {
-                    $length = 64;
-                }
-                if (
-                    !in_array($kind, ['code', 'token', 'refresh', 'consent'], true)
-                    || strlen($row['id']) !== $length
-                    || preg_match('/^[a-f0-9]+$/D', $row['id']) !== 1
-                ) {
-                    continue;
-                }
-                try {
-                    $data = self::decode($row['data']);
-                } catch (\JsonException | UnexpectedValueException) {
-                    continue;
-                }
-                if (
-                    ($data['identity'] ?? null) !== $identity
-                    || ($data['expires'] ?? null) !== (int) $row['expires']
-                    || !is_bool($data['used'] ?? null)
-                ) {
-                    continue;
-                }
-                if ($kind === 'consent') {
-                    if (
-                        !is_array($data['params'] ?? null)
-                        || !is_int($data['user_id'] ?? null)
-                        || !is_string($data['session'] ?? null)
-                    ) {
-                        continue;
-                    }
-                } elseif (
-                    !is_string($data['grant_id'] ?? null)
-                    || !preg_match('/^[a-f0-9]{48}$/D', $data['grant_id'])
-                ) {
-                    continue;
-                }
-                $this->confirmWrite(
-                    $wpdb->query(
-                        $wpdb->prepare(
-                            'DELETE FROM %i WHERE kind=%s AND id=%s AND BINARY kind=%s AND BINARY id=%s AND ' .
-                            'BINARY data=%s AND expires=%d',
-                            $this->table,
-                            $kind,
-                            $row['id'],
-                            $kind,
-                            $row['id'],
-                            $row['data'],
-                            $row['expires'],
-                        ),
+            $this->deleteExpiredRows($protocolRows, $identity);
+            unset($protocolRows);
+            // Bound these separate batches without delaying credential cleanup on a busy site.
+            // Each batch exceeds a day's normal maximum of 50 new registrations per hour.
+            $marker = '%' . $wpdb->esc_like('"identity":"' . $identity . '"') . '%';
+            foreach (['client', 'registration'] as $kind) {
+                $rows = $wpdb->get_results(
+                    $wpdb->prepare(
+                        'SELECT kind, id, data, expires FROM %i WHERE kind=%s AND BINARY kind=%s ' .
+                        'AND expires>0 AND expires<=%d AND data LIKE %s ORDER BY expires, id LIMIT 1500',
+                        $this->table,
+                        $kind,
+                        $kind,
+                        $now,
+                        $marker,
                     ),
+                    ARRAY_A,
                 );
+                $this->confirmRead();
+                $this->deleteExpiredRows($rows, $identity);
+                unset($rows);
             }
         });
+    }
+
+    private function deleteExpiredRows(array $rows, string $identity): void
+    {
+        $wpdb = $this->connection();
+        foreach ($rows as $row) {
+            if (!self::isExpiredTemporaryRecord($row, $identity)) {
+                continue;
+            }
+            $this->confirmWrite(
+                $wpdb->query(
+                    $wpdb->prepare(
+                        'DELETE FROM %i WHERE kind=%s AND id=%s AND BINARY kind=%s AND BINARY id=%s AND ' .
+                        'BINARY data=%s AND expires=%d',
+                        $this->table,
+                        $row['kind'],
+                        $row['id'],
+                        $row['kind'],
+                        $row['id'],
+                        $row['data'],
+                        $row['expires'],
+                    ),
+                ),
+            );
+        }
+    }
+
+    private static function isExpiredTemporaryRecord(array $row, string $identity): bool
+    {
+        try {
+            $data = self::decode($row['data']);
+        } catch (\JsonException | UnexpectedValueException) {
+            return false;
+        }
+        // The SQL pattern only limits candidates; ownership and expiry must match exactly.
+        if (($data['identity'] ?? null) !== $identity || ($data['expires'] ?? null) !== (int) $row['expires']) {
+            return false;
+        }
+        $id = $row['id'];
+        return match ($row['kind']) {
+            'client' => preg_match('/^[a-f0-9]{48}$/D', $id) === 1
+                && ($data['id'] ?? null) === $id
+                && ($data['dynamic'] ?? null) === true
+                && ($data['confidential'] ?? null) === false
+                && ($data['secret_hash'] ?? null) === ''
+                && ($data['revoked'] ?? null) === false,
+            'registration' => ($id === 'global' || preg_match('/^peer-[a-f0-9]{64}$/D', $id) === 1)
+                && is_int($data['count'] ?? null)
+                && $data['count'] > 0
+                && $data['count'] <= ($id === 'global' ? 50 : 10),
+            'consent' => preg_match('/^[a-f0-9]{64}$/D', $id) === 1
+                && is_bool($data['used'] ?? null)
+                && is_array($data['params'] ?? null)
+                && is_int($data['user_id'] ?? null)
+                && is_string($data['session'] ?? null),
+            'code', 'token', 'refresh' => preg_match('/^[a-f0-9]{80}$/D', $id) === 1
+                && is_bool($data['used'] ?? null)
+                && is_string($data['grant_id'] ?? null)
+                && preg_match('/^[a-f0-9]{48}$/D', $data['grant_id']) === 1,
+            default => false,
+        };
     }
 
     private function requireTransaction(): void

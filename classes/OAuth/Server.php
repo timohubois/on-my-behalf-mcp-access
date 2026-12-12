@@ -17,19 +17,22 @@ use OnMyBehalf\OAuth\Vendor\Nyholm\Psr7Server\ServerRequestCreator;
 use DateInterval;
 use Throwable;
 use WP_Error;
+use WP_REST_Request;
 
 /** Safe to autoload without loading any optional runtime dependencies. */
 defined('ABSPATH') || exit;
 
 final class Server
 {
-    private static ?array $connection = null;
-    private static ?Repository $authenticatedRepository = null;
-    private static ?string $authorizationDigest = null;
-    private static bool $checkingConnection = false;
-    private static ?int $blog = null;
-    private static bool $authenticated = false;
-    private static bool $authenticating = false;
+    private static ?WP_REST_Request $httpRequest = null;
+    private static ?self $active = null;
+    private WP_REST_Request $request;
+    private ?WP_REST_Request $suspendedFor = null;
+    private bool $checkingConnection = false;
+    private Repository $repository;
+    private array $grant;
+    private int $blog;
+    private string $authorizationDigest;
     private static bool $originResolved = false;
     private static mixed $origin = null;
 
@@ -312,30 +315,45 @@ final class Server
         return in_array($host, ['localhost', '127.0.0.1', '[::1]'], true)
             || str_ends_with($host, '.localhost');
     }
+
+    /** Only the Adapter's scoped permission check or HTTP callback can expose the live approval. */
+    public static function isResourceRequest(): bool
+    {
+        return self::$active !== null && self::$active->suspendedFor === null;
+    }
+
     public static function connection(): ?array
     {
-        if (
-            !self::$authenticated
-            || self::$checkingConnection
-            || self::$blog !== get_current_blog_id()
-            || self::$authenticatedRepository === null
-            || !self::allowsRequest()
-            || self::$connection['resource'] !== self::resource()
-        ) {
+        $active = self::$active;
+        if (!self::isResourceRequest() || $active->grant['user_id'] !== get_current_user_id()) {
             return null;
         }
-        $authorization = self::authorizationHeader();
-        if (!hash_equals(self::$authorizationDigest ?? '', hash('sha256', $authorization))) {
+        return $active->liveGrant();
+    }
+
+    private function liveGrant(): ?array
+    {
+        if ($this->checkingConnection || $this->blog !== get_current_blog_id()) {
             return null;
         }
-        self::$checkingConnection = true;
+        $this->checkingConnection = true;
         try {
-            $grant = self::$authenticatedRepository->currentAccessGrant();
+            $header = self::authorizationHeader();
+            if (
+                !hash_equals($this->authorizationDigest, hash('sha256', $header))
+                || $this->request->get_header('authorization') !== $header
+                || strcasecmp($this->request->get_route(), McpServer::REST_PATH) !== 0
+                || $this->grant['resource'] !== self::resource()
+                || !self::allowsRequest()
+            ) {
+                return null;
+            }
+            $grant = $this->repository->currentAccessGrant();
             if (
                 $grant === null
-                || $grant['id'] !== self::$connection['id']
-                || $grant['user_id'] !== self::$connection['user_id']
-                || $grant['client_id'] !== self::$connection['client_id']
+                || $grant['id'] !== $this->grant['id']
+                || $grant['user_id'] !== $this->grant['user_id']
+                || $grant['client_id'] !== $this->grant['client_id']
             ) {
                 return null;
             }
@@ -343,9 +361,10 @@ final class Server
         } catch (Throwable) {
             return null;
         } finally {
-            self::$checkingConnection = false;
+            $this->checkingConnection = false;
         }
     }
+
     private static function authorizationHeader(): string
     {
         $header = wp_unslash(
@@ -358,14 +377,6 @@ final class Server
         return $header;
     }
 
-    public static function bearer(): bool
-    {
-        return preg_match('/^\s*Bearer(?:\s|$)/i', self::authorizationHeader()) === 1;
-    }
-    public static function isResourceRequest(): bool
-    {
-        return self::isRoute(McpServer::REST_PATH, self::resource());
-    }
     private static function isRoute(string $expected, string $url): bool
     {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact routing comparison; changing route input could authorize a different endpoint.
@@ -395,73 +406,154 @@ final class Server
         }
         return $isApi;
     }
-    public function determineUser(mixed $user): mixed
+
+    /**
+     * Core exposes the actual HTTP request here, after method overrides and before authentication.
+     * Internal rest_do_request() calls skip this hook. Remember only the object, without changing CORS or identity.
+     */
+    public function observeRequest(array $headers, WP_REST_Request $request): array
     {
-        // Native capability filters can resolve the current user before this outer authentication finishes.
-        // Nested resolutions must stay anonymous, not revalidate the bearer or inherit another identity.
-        if (self::$authenticating || self::$checkingConnection) {
-            return 0;
-        }
-        if (!self::bearer() || !self::isResourceRequest()) {
-            return $user;
-        }
-        self::$connection = null;
-        self::$authenticatedRepository = null;
-        self::$authorizationDigest = null;
-        self::$authenticated = false;
-        self::$authenticating = true;
-        try {
-            if (!self::allowsRequest()) {
-                return 0;
-            }
-            $store = new Store();
-            $verifiedIdentity = Runtime::verified($store);
-            $keys = $verifiedIdentity['keys'];
-            $repository = new Repository($store, identity: $verifiedIdentity['identity']);
-            $validator = new Validator($repository);
-            $validator->setPublicKey(new CryptKey($keys['public']));
-            $resourceServer = new ResourceServer($repository, new CryptKey($keys['public']), $validator);
-            $request = self::request();
-            $verified = $resourceServer->validateAuthenticatedRequest($request);
-            $grant = $verified->getAttribute('on_my_behalf_connection');
-            $repository->assertIdentity();
-            self::$connection = $grant;
-            self::$authenticatedRepository = $repository;
-            self::$authorizationDigest = hash('sha256', $request->getHeaderLine('Authorization'));
-            self::$blog = get_current_blog_id();
-            self::$authenticated = true;
-            return $grant['user_id'];
-        } catch (Throwable) {
-            return 0;
-        } finally {
-            self::$authenticating = false;
-        }
+        self::$httpRequest = strcasecmp($request->get_route(), McpServer::REST_PATH) === 0 ? $request : null;
+        return $headers;
     }
+
+    /** Reject unsuitable transport or missing credentials early. Only a matched endpoint validates a bearer. */
     public function authenticationErrors(mixed $result): mixed
     {
-        if (!self::isResourceRequest()) {
+        $request = self::$httpRequest;
+        self::$httpRequest = null;
+        if ($request === null || is_wp_error($result)) {
             return $result;
         }
         $permission = self::requestPermission();
         if (is_wp_error($permission)) {
             return $permission;
         }
-        // Native REST handles OPTIONS before endpoint dispatch; this does not authenticate MCP execution.
-        // Core applies method overrides before dispatch, so those requests still require a bearer.
         if (
-            isset($_SERVER['REQUEST_METHOD'])
-            && $_SERVER['REQUEST_METHOD'] === 'OPTIONS'
-            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Presence only: method overrides remove this public exemption; no submitted value is processed.
+            $request->get_method() === 'OPTIONS'
+            && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS'
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Overrides remove the preflight exemption.
             && !isset($_GET['_method'])
             && !isset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'])
         ) {
             return $result;
         }
-        // Cookie nonce handling may have cleared the current user; restore only this verified bearer identity.
-        if (self::bearer() && self::connection() !== null && !is_wp_error($result)) {
-            wp_set_current_user(self::$connection['user_id']);
-            return true;
+        if (!preg_match('/^Bearer +\S/i', self::authorizationHeader())) {
+            return self::invalidBearer();
         }
+        self::$httpRequest = $request;
+        return $result;
+    }
+
+    /** Consume the HTTP request once. Core also calls permission callbacks later to generate the Allow header. */
+    public static function authenticate(WP_REST_Request $request): self|WP_Error
+    {
+        if (self::$httpRequest !== $request || self::$active !== null) {
+            return self::invalidBearer();
+        }
+        self::$httpRequest = null;
+        try {
+            if (!self::allowsRequest()) {
+                return self::invalidBearer();
+            }
+            $store = new Store();
+            $verifiedIdentity = Runtime::verified($store);
+            $repository = new Repository($store, identity: $verifiedIdentity['identity']);
+            $validator = new Validator($repository);
+            $key = new CryptKey($verifiedIdentity['keys']['public']);
+            $validator->setPublicKey($key);
+            $resourceServer = new ResourceServer($repository, $key, $validator);
+            $psr = self::request();
+            $header = $psr->getHeaderLine('Authorization');
+            if ($request->get_header('authorization') !== $header || $header !== self::authorizationHeader()) {
+                return self::invalidBearer();
+            }
+            $verified = $resourceServer->validateAuthenticatedRequest($psr);
+            $repository->assertIdentity();
+            $access = new self();
+            $access->request = $request;
+            $access->grant = $verified->getAttribute('on_my_behalf_connection');
+            $access->repository = $repository;
+            $access->authorizationDigest = hash('sha256', $header);
+            $access->blog = get_current_blog_id();
+            return $access;
+        } catch (Throwable) {
+            return self::invalidBearer();
+        }
+    }
+
+    /** Keep the native user and exact application restrictions together, including on exceptions. */
+    public function asSubject(WP_REST_Request $request, callable $operation): mixed
+    {
+        if (
+            self::$active !== null || !isset($this->request) || $this->request !== $request
+            || $this->suspendedFor !== null || $this->liveGrant() === null
+        ) {
+            return self::invalidBearer();
+        }
+        $previous = get_current_user_id();
+        self::$active = $this;
+        try {
+            wp_set_current_user($this->grant['user_id']);
+            if (get_current_user_id() !== $this->grant['user_id']) {
+                return self::invalidBearer();
+            }
+            return $operation();
+        } finally {
+            self::$active = null;
+            wp_set_current_user($previous);
+        }
+    }
+
+    /** Internal REST requests have no delegated identity, including during validation and permission checks. */
+    public function suspend(mixed $result, object $server, WP_REST_Request $request): mixed
+    {
+        if (self::isResourceRequest() && get_current_user_id() === self::$active->grant['user_id']) {
+            self::$active->suspendedFor = $request;
+            wp_set_current_user(0);
+        }
+        return $result;
+    }
+
+    /** Core skips after_callbacks on a pre-dispatch response (for example OPTIONS). */
+    public function resume(mixed $result, array|object $context, WP_REST_Request $request): mixed
+    {
+        $active = self::$active;
+        if ($active?->suspendedFor !== $request || (is_object($context) && empty($result))) {
+            return $result;
+        }
+        // Unmatched or interrupted requests without a completion hook stay anonymous until asSubject unwinds.
+        $active->suspendedFor = null;
+        wp_set_current_user($active->grant['user_id']);
+        return $result;
+    }
+
+    /** Retire an unconsumed HTTP request on early REST errors or a short-circuited dispatch. */
+    public function finishRequest(mixed $response, object $server, WP_REST_Request $request): mixed
+    {
+        if (self::$httpRequest === $request) {
+            self::$httpRequest = null;
+        }
+        if (
+            strcasecmp($request->get_route(), McpServer::REST_PATH) !== 0
+            || !($response instanceof \WP_HTTP_Response)
+        ) {
+            return $response;
+        }
+        // Core sends its default no-cache headers based on the user *after* dispatch, already restored here.
+        $response->header('Cache-Control', 'no-store');
+        if ($response->get_status() !== 401 || !Runtime::isReady()) {
+            return $response;
+        }
+        $response->header(
+            'WWW-Authenticate',
+            'Bearer resource_metadata="' . self::resourceMetadataUrl() . '", scope="mcp"',
+        );
+        return $response;
+    }
+
+    public static function invalidBearer(): WP_Error
+    {
         return new WP_Error(
             'on_my_behalf_invalid_bearer',
             __(
@@ -471,27 +563,64 @@ final class Server
             ['status' => 401],
         );
     }
+
     public static function request(
         array $query = [],
         ?array $post = null,
     ): Vendor\Psr\Http\Message\ServerRequestInterface {
         $factory = new Psr17Factory();
         $creator = new ServerRequestCreator($factory, $factory, $factory, $factory);
-        $server = $_SERVER;
-        $server['REQUEST_METHOD'] ??= 'GET';
-        // Nyholm automatically copies Apache's REDIRECT_ variables when getallheaders() is unavailable.
-        unset($server['REDIRECT_HTTP_AUTHORIZATION']);
+        $server = self::requestEnvironment();
+        $primary = wp_unslash(
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- PSR and League validate the exact credential.
+            $_SERVER['HTTP_AUTHORIZATION'] ?? null,
+        );
         $headers = function_exists('getallheaders')
-            ? getallheaders()
-            : ServerRequestCreator::getHeadersFromServer($server);
-        $request = $creator->fromArrays($server, $headers, get: $query, post: $post);
-        if (!$request->hasHeader('Authorization') && !isset($server['HTTP_AUTHORIZATION'])) {
+            ? (getallheaders() ?: [])
+            : ($primary !== null ? ['Authorization' => $primary] : []);
+        $authorization = [];
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || strcasecmp($name, 'Authorization') !== 0) {
+                continue;
+            }
+            if (!is_string($value)) {
+                throw new \InvalidArgumentException('Invalid Authorization header.');
+            }
+            // PSR validates header framing; League checks the credential. Do not rewrite it.
+            $authorization[$name] = $value;
+        }
+        $request = $creator->fromArrays($server, $authorization, get: $query, post: $post);
+        if (!$request->hasHeader('Authorization') && $primary === null) {
             $header = self::authorizationHeader();
             if (self::validRedirectAuthorization($header)) {
                 $request = $request->withHeader('Authorization', $header);
             }
         }
         return $request;
+    }
+
+    /** Give Nyholm only the SAPI metadata needed to construct the method, URI and protocol. */
+    private static function requestEnvironment(): array
+    {
+        $server = [];
+        $keys = [
+            'REQUEST_METHOD', 'REQUEST_URI', 'REQUEST_SCHEME', 'HTTPS',
+            'HTTP_HOST', 'SERVER_NAME', 'SERVER_PORT', 'SERVER_PROTOCOL',
+        ];
+        foreach ($keys as $key) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate framing below, then let Nyholm parse the metadata.
+            $value = wp_unslash($_SERVER[$key] ?? null);
+            if ($value === null) {
+                continue;
+            }
+            if (!is_string($value) || preg_match('/[\x00-\x1f\x7f]/', $value) !== 0) {
+                throw new \InvalidArgumentException('Invalid OAuth request metadata.');
+            }
+            // Parsed OAuth parameters are passed separately; never copy the raw query or proxy hints.
+            $server[$key] = $key === 'REQUEST_URI' ? explode('?', $value, 2)[0] : $value;
+        }
+        $server['REQUEST_METHOD'] ??= 'GET';
+        return $server;
     }
 
     private static function validRedirectAuthorization(string $header): bool

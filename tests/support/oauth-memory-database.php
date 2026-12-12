@@ -246,14 +246,19 @@ final class OAuthTestDB extends OAuthFixtureDB
         } elseif (str_contains($query, 'kind IN')) {
             $rows = array_filter(
                 $rows,
-                static fn(array $row): bool => in_array(
-                    $row['kind'],
-                    ['code', 'token', 'refresh', 'consent'],
-                    true,
-                )
+                static fn(array $row): bool => in_array($row['kind'], ['code', 'token', 'refresh', 'consent'], true)
                     && $row['expires'] > 0
                     && $row['expires'] <= $args[1],
             );
+        } elseif (str_contains($query, 'data LIKE')) {
+            $rows = array_filter(
+                $rows,
+                static fn(array $row): bool => $row['kind'] === $args[1] && $row['kind'] === $args[2]
+                    && $row['expires'] > 0 && $row['expires'] <= $args[3]
+                    && str_contains($row['data'], trim($args[4], '%')),
+            );
+            usort($rows, static fn(array $a, array $b): int => [$a['expires'], $a['id']] <=> [$b['expires'], $b['id']]);
+            $rows = array_slice($rows, 0, 1500);
         } else {
             $rows = array_filter($rows, static fn(array $row): bool => strtolower($row['kind']) === $args[1]);
         }

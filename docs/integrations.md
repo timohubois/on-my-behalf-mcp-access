@@ -67,6 +67,8 @@ The generic registered schemas describe selectors/envelopes. Content schema and 
 
 ### ACF discovery and values
 
+ACF and compatible providers are separate plugins, not libraries loaded by On My Behalf. The integration registers field abilities only if an active provider already supplies `acf_format_value_for_rest()`.
+
 - `get-fields` takes `post_id` and returns `fields` entries containing a complete native `field_group` and lightweight `field` inventory. Use `entry.field.key`. Layout keys/names/labels retain native order; discovery invents no component mappings or child occurrences.
 - `get-field` takes `post_id` and `field_key` and returns the complete native REST-light `value`, with identifiers and separate layout-control metadata. No path, format or field-value pagination selector is added.
 - `get-field-definition` returns the complete unchanged native `field` and native `rest_schema`, without loading saved values.
@@ -137,7 +139,7 @@ Whole-post restoration calls `wp_restore_post_revision()` after parent ownership
 
 Return complete native post records and complete selected-root native read-back, native save-action result and revision observations. Save read-back uses the native root definitions already authorized at the start of that operation: publishing can change native location matching without invalidating the submitted root's read-back. This does not broaden accepted inputs or change independent `get-field` calls, which still resolve the current applicable inventory. If native read-back itself fails after saving, the error message includes the post ID and warns that data may already be saved; inspect actual state and do not automatically retry. They are not all-field/all-related-record write receipts. Validation failures precede persistence; later exceptions can leave partial changes. Known created IDs are included in failure messages where available because the adapter may omit error data. Never auto-retry or auto-delete uncertain writes.
 
-Thrown generic post/lock hooks produce operation-specific `may_be_partial` errors with explicit no-retry text. Updates and locks retain their known target ID. Creation reports `post_id` only after WordPress returned it. A temporary public insert observer can report non-exhaustive `observed_post_ids`, including related same-type hook insertions, without guessing a primary target. Hooks that fail before that event can leave a saved row with no observed ID. The observer is removed in `finally`; absence of IDs never proves absence of changes.
+Thrown generic post/lock hooks produce operation-specific `may_be_partial` errors with explicit no-retry text; caught exception messages are not returned to clients. Updates and locks retain their known target ID. Creation reports `post_id` only after WordPress returned it. A temporary public insert observer can report non-exhaustive `observed_post_ids`, including related same-type hook insertions, without guessing a primary target. Hooks that fail before that event can leave a saved row with no observed ID. The observer is removed in `finally`; absence of IDs never proves absence of changes.
 
 Native action counters/static caches/private state are not repaired across the development STDIO loop. HTTP provides ordinary fresh PHP requests; STDIO is not equivalent for arbitrary vendor exception recovery. Inspect state and restart a development connection after a thrown native hook before continuing. This is a documented runtime boundary, not permission to reset vendor internals.
 
@@ -280,7 +282,7 @@ All state uses the existing site-local transactional `on_my_behalf_oauth` table 
 - Limit failures return HTTP 429 with `Retry-After: 3600` and do not issue a registration. The pending-registration cap can require waiting for expiry, not just the retry interval.
 - Unused registrations expire after 24 hours. Denial, merely visiting consent and failed consent do not retain them.
 - An explicit approval retains the client registration in the same transaction as the new grant. This does not authorize other users; each approval remains independently user-owned. New consent persists until revoked, separately from five-minute access tokens and rotated 30-day-inactivity refresh credentials; unmarked/earlier approvals have no authority and are retained without conversion.
-- Rate records stop counting after one hour. Expired rate records and unused client registrations can remain stored; [scheduled cleanup](usage.md#retention-and-removal) does not purge them.
+- Rate records stop counting after one hour. [Scheduled cleanup](usage.md#retention-and-removal) removes a bounded batch of recognized expired rate records and unused dynamic registrations marked with the current OAuth identity.
 
 Peer addresses are normalized and HMACed with a site salt; raw addresses and forwarded headers are not stored. Forwarded headers cannot create new rate-limit identities. Behind a reverse proxy, the directly connected peer can be shared; configure trustworthy address handling at the hosting layer rather than trusting arbitrary client headers in this plugin. These are coarse local bounds, not a DDoS/abuse-prevention service; public hosting still needs deployment-specific request limits and monitoring.
 

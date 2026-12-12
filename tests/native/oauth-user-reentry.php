@@ -9,7 +9,7 @@ use OnMyBehalf\OAuth\Server;
 use OnMyBehalf\OAuth\Runtime;
 use OnMyBehalf\OAuth\Store;
 
-require __DIR__ . '/../support/native-fixture.php';
+$owned = require __DIR__ . '/../support/native-fixture.php';
 if (!defined('WP_CLI') || !WP_CLI || !defined('OWNED_MCP_FIXTURE') || !OWNED_MCP_FIXTURE) {
     throw new RuntimeException(
         'An explicitly owned disposable fixture is required; no original-site test permitted.',
@@ -60,59 +60,17 @@ if (!$yoastHook || !in_array('wordpress-seo/wp-seo.php', get_option('active_plug
 $checks = 0;
 require_once __DIR__ . '/../support/assertions.php';
 $verify = \OnMyBehalf\Tests\assertions($checks);
-$savedServer = $_SERVER;
-$savedRoute = $GLOBALS['wp']->query_vars;
-$savedUser = get_current_user_id();
-$resolutions = 0;
-$maximumResolutions = 0;
-$readerChecks = 0;
-$denyRead = false;
-$throwOnRead = false;
-$available = true;
-$availabilitySubjects = [];
-$observer = static function (mixed $user) use (&$resolutions): mixed {
-    ++$resolutions;
-    // A regressed implementation must fail boundedly, not consume the database's connection limit.
-    if ($resolutions > 3) {
-        throw new RuntimeException('Owned authentication recursion bound exceeded.');
-    }
-    return $user;
-};
-$capability = static function (
-    array $caps,
-    string $cap,
-    int $subject
-) use (
-    $userId,
-    &$readerChecks,
-    &$denyRead,
-    &$throwOnRead,
-): array {
-    if ($cap !== 'read' || $subject !== $userId) {
-        return $caps;
-    }
-    ++$readerChecks;
-    if ($throwOnRead) {
-        throw new RuntimeException('Owned native capability-filter exception.');
-    }
-    if ($denyRead) {
-        $caps[] = 'do_not_allow';
-    }
-    return $caps;
-};
-$availability = static function (
-    bool $default,
-    WP_User $subject
-) use (
-    &$available,
-    &$availabilitySubjects,
-): bool {
-    // Resolving the current user from an extension must not inherit a prior native principal.
-    $availabilitySubjects[] = [$subject->ID, get_current_user_id()];
-    return $default && $available;
-};
-$priorIdentity = static fn(mixed $user): int => $priorId;
-$notReady = static fn(mixed $value): string => 'owned-not-ready';
+$resource = Server::resource();
+$verify(
+    get_current_user_id() === $priorId && current_user_can('manage_options')
+        && preg_match('~^http://127\.0\.0\.1:[1-9][0-9]+/~D', $resource) === 1,
+    'Run under the separate fixture administrator with its owned loopback resource.',
+);
+$verify(
+    rest_do_request(new WP_REST_Request('POST', McpServer::REST_PATH))->get_status() === 403
+        && get_current_user_id() === $priorId && Server::connection() === null,
+    'An internal request keeps the selected native identity and cannot enter managed HTTP.',
+);
 $store = new Store();
 $originalMarker = $store->readKeyOption(Runtime::SETUP_OPTION);
 $gateInstalled = false;
@@ -131,160 +89,186 @@ $setMarker = static function (string $expected, string $next): void {
 if ($originalMarker === null || !Runtime::isPublished($originalMarker)) {
     throw new RuntimeException('This fixture must have a verified OAuth installation.');
 }
-$resolve = static function () use (&$resolutions, &$maximumResolutions, $verify): WP_User {
-    $resolutions = 0;
-    // Re-enter the real native bootstrap, not a direct call with an already initialized global user.
-    unset($GLOBALS['current_user']);
-    $user = wp_get_current_user();
-    $maximumResolutions = max($maximumResolutions, $resolutions);
-    $verify(
-        $resolutions > 0 && $resolutions <= 2,
-        'Native authentication recursively resolved the current user ' . $resolutions . ' times.',
-    );
-    return $user;
+// Observe the real HTTP lifecycle on this installation only. No credentials or request bodies enter the probe.
+$directory = realpath(WPMU_PLUGIN_DIR);
+$verify(
+    is_string($directory) && str_starts_with($directory . '/', $owned . '/sites/'),
+    'The temporary observer must belong to this fresh installation.',
+);
+$path = $directory . '/owned-authorization-' . wp_generate_uuid4() . '.php';
+$probe = <<<'PHP'
+<?php
+use OnMyBehalf\Features\McpServer;
+use OnMyBehalf\OAuth\Server;
+if (!defined('OWNED_MCP_FIXTURE') || !OWNED_MCP_FIXTURE || realpath(ABSPATH) !== __ROOT__) {
+    return;
+}
+$case = $_SERVER['HTTP_X_OWNED_CHECK'] ?? '';
+$events = [];
+$record = static function (string $stage) use (&$events): void {
+    $events[$stage] = [get_current_user_id(), Server::connection()['user_id'] ?? null];
 };
-
+add_action('wp_loaded', static fn() => $record('loaded'));
+add_filter('rest_authentication_errors', static function ($result) use ($record) {
+    $record('auth');
+    return $result;
+}, PHP_INT_MAX);
+add_filter('map_meta_cap', static function ($caps, $cap, $subject) use (&$events, $case) {
+    if ($cap === 'read' && $subject === __SUBJECT__) {
+        $events['reader'] ??= get_current_user_id();
+        if ($case === 'deny-reader') {
+            $caps[] = 'do_not_allow';
+        }
+        if ($case === 'reader-exception') {
+            throw new RuntimeException('Owned reader check failed.');
+        }
+    }
+    return $caps;
+}, 11, 3);
+add_filter('OnMyBehalf/isMcpAccessAvailableForUser', static function ($available, $user) use ($case, &$events) {
+    $withdrawn = $case === 'unavailable' || ($case === 'withdraw' && isset($events['dispatch']));
+    return $available && (!$withdrawn || $user->ID !== __SUBJECT__);
+}, 10, 2);
+add_filter('mcp_adapter_default_transport_permission_user_capability', static function ($cap) use ($record, $case) {
+    $record('permission');
+    return $case === 'deny-transport' ? 'manage_options' : $cap;
+});
+add_filter('rest_request_before_callbacks', static function ($result, $handler, $request) use ($record) {
+    $record(strcasecmp($request->get_route(), McpServer::REST_PATH) === 0 ? 'before' : 'internal');
+    return $result;
+}, 10, 3);
+add_filter('rest_dispatch_request', static function ($result, $request) use ($record) {
+    if (strcasecmp($request->get_route(), McpServer::REST_PATH) === 0) {
+        $record('dispatch');
+    }
+    return $result;
+}, 10, 2);
+add_filter('mcp_adapter_initialize_response', static function ($result) use ($record, &$events) {
+    $record('handler');
+    $events['public'] = rest_do_request('/wp/v2/types/page')->get_status();
+    $record('resumed');
+    $events['private'] = rest_do_request('/wp/v2/users/me')->get_status();
+    $record('after-denial');
+    $events['options'] = rest_do_request(new WP_REST_Request('OPTIONS', '/wp/v2/types/page'))->get_status();
+    $record('after-options');
+    return $result;
+});
+add_filter('rest_request_after_callbacks', static function ($result, $handler, $request) use ($record) {
+    if (strcasecmp($request->get_route(), McpServer::REST_PATH) === 0) {
+        $record('after');
+    }
+    return $result;
+}, 10, 3);
+add_filter('rest_post_dispatch', static function ($response) use ($record, &$events) {
+    $record('finished');
+    $response->header('X-Owned-Events', wp_json_encode($events));
+    return $response;
+}, PHP_INT_MAX);
+PHP;
+// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- Quote the canonical fixture root.
+$probe = str_replace(['__ROOT__', '__SUBJECT__'], [var_export(realpath(ABSPATH), true), $userId], $probe);
+$send = static function (string $case, int $expected) use ($resource, $verify, $token): array {
+    $headers = [
+        'X-Owned-Check' => $case,
+        'Content-Type' => 'application/json',
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => '2025-11-25',
+    ];
+    if ($case !== 'missing') {
+        $headers['Authorization'] = 'Bearer ' . ($case === 'invalid' ? 'invalid-owned-token' : $token);
+    }
+    $response = wp_remote_post($resource, [
+        'headers' => $headers,
+        'body' => wp_json_encode([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'initialize',
+            'params' => [
+                'protocolVersion' => '2025-11-25',
+                'clientInfo' => ['name' => 'Disposable authorization check', 'version' => '1.0'],
+                'capabilities' => (object) [],
+            ],
+        ], JSON_THROW_ON_ERROR),
+        'redirection' => 0,
+        'timeout' => 15,
+    ]);
+    $status = wp_remote_retrieve_response_code($response);
+    $verify($status === $expected, "Unexpected owned HTTP status for $case ($status).");
+    $events = json_decode(wp_remote_retrieve_header($response, 'x-owned-events'), true, 16, JSON_THROW_ON_ERROR);
+    $anonymous = [0, null];
+    $verify(
+        $events['loaded'] === $anonymous && $events['auth'] === $anonymous && $events['finished'] === $anonymous,
+        "Bootstrap, REST authentication and final response have no delegated authority ($case).",
+    );
+    foreach (['before', 'dispatch', 'after'] as $stage) {
+        $verify(($events[$stage] ?? $anonymous) === $anonymous, "Native $stage hook remains isolated ($case).");
+    }
+    if ($expected === 200) {
+        $verify((bool) wp_remote_retrieve_header($response, 'mcp-session-id'), 'The Adapter created a session.');
+        $verify(
+            str_contains(wp_remote_retrieve_header($response, 'cache-control'), 'no-store'),
+            'Restoring the prior anonymous user does not make the managed response cacheable.',
+        );
+    } else {
+        $verify(!isset($events['handler']), 'Rejected credentials or permissions cannot reach the Adapter handler.');
+    }
+    if (in_array($case, ['missing', 'invalid'], true)) {
+        $verify(
+            wp_remote_retrieve_header($response, 'www-authenticate')
+                === 'Bearer resource_metadata="' . Server::resourceMetadataUrl() . '", scope="mcp"'
+                && str_contains(wp_remote_retrieve_header($response, 'cache-control'), 'no-store'),
+            'Missing or invalid credentials retain uncached native OAuth discovery.',
+        );
+    }
+    return $events;
+};
+// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Create an exclusive owned MU file.
+$file = fopen($path, 'x');
+$verify($file !== false, 'Create a new fixture observer.');
 try {
-    $parts = wp_parse_url(Server::resource());
+    try {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write the owned probe only.
+        $verify(fwrite($file, $probe) === strlen($probe), 'The complete observer is installed.');
+    } finally {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the owned file handle.
+        fclose($file);
+    }
+    $send('missing', 401);
+    $send('invalid', 401);
+    $send('deny-reader', 401);
+    $send('reader-exception', 401);
+    $send('unavailable', 401);
+    $denied = $send('deny-transport', 403);
+    $subject = [$userId, $userId];
+    $verify($denied['permission'] === $subject, 'The Adapter applies its actual filtered capability as the subject.');
+    $withdrawn = $send('withdraw', 401);
     $verify(
-        is_array($parts)
-            && $parts['scheme'] === 'http'
-            && $parts['host'] === '127.0.0.1'
-            && isset($parts['port']),
-        'This fixture must declare its exact loopback machine origin.',
+        $withdrawn['permission'] === $subject && isset($withdrawn['dispatch']),
+        'The handler rechecks live access after the Adapter permission check.',
     );
-    $_SERVER['HTTP_HOST'] = $parts['host'] . ':' . $parts['port'];
-    $_SERVER['SERVER_PORT'] = (string) $parts['port'];
-    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
-    $_SERVER['REQUEST_METHOD'] = 'POST';
-    $_SERVER['REQUEST_URI'] = $parts['path'];
-    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
-    unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTPS']);
-    $GLOBALS['wp']->query_vars['rest_route'] = McpServer::REST_PATH;
-    add_filter('determine_current_user', $observer, 29);
-    add_filter('map_meta_cap', $capability, 11, 3);
-    add_filter('OnMyBehalf/isMcpAccessAvailableForUser', $availability, 10, 2);
-
-    $verify(
-        $resolve()->ID === $userId && Server::connection()['user_id'] === $userId,
-        'The real native bootstrap must authenticate the issued bearer subject.',
-    );
-    $verify(
-        $resolutions === 2 && $readerChecks > 0,
-        'Actual Yoast must perform one bounded nested lookup while native reader checks remain in use.',
-    );
-    $verify(
-        in_array([$userId, 0], $availabilitySubjects, true),
-        'Availability receives the explicit authorized subject while native reentry stays anonymous.',
-    );
-    $verify(
-        (new Server())->authenticationErrors(null) === true && get_current_user_id() === $userId,
-        'Native REST authentication retains only the verified bearer identity.',
-    );
-
-    add_filter('determine_current_user', $priorIdentity, 25);
-    $verify(
-        $resolve()->ID === $userId,
-        'A valid bearer must replace, not inherit, the earlier different identity.',
-    );
-    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer invalid-owned-token';
-    $verify(
-        $resolve()->ID === 0 && Server::connection() === null,
-        'Invalid bearer must fail closed despite an earlier native identity.',
-    );
-    $error = (new Server())->authenticationErrors(null);
-    $verify(
-        is_wp_error($error) && $error->get_error_data()['status'] === 401,
-        'Invalid MCP bearer cannot fall back to another authentication mechanism.',
-    );
-
-    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
-    $denyRead = true;
-    $verify(
-        $resolve()->ID === 0 && Server::connection() === null,
-        'Native reader denial must remain authoritative with a correctly signed bearer.',
-    );
-    $denyRead = false;
-    $verify(
-        $resolve()->ID === $userId,
-        'Native reader denial must release the guard for a later legitimate resolution.',
-    );
-    $throwOnRead = true;
-    $verify(
-        $resolve()->ID === 0 && Server::connection() === null,
-        'Native capability exceptions must fail closed and clear prior connection state.',
-    );
-    $throwOnRead = false;
-    $verify(
-        $resolve()->ID === $userId,
-        'Native capability exceptions must always release the re-entry guard.',
-    );
-
-    $available = false;
-    $verify(
-        Server::connection() === null,
-        'Withdrawing availability stops a previously authenticated connection at its next operation.',
-    );
-    $verify(
-        $resolve()->ID === 0 && Server::connection() === null,
-        'Withdrawing availability prevents new bearer establishment.',
-    );
-    $available = true;
-    $verify($resolve()->ID === $userId, 'Restoring availability permits this otherwise valid bearer.');
-
-    add_filter('pre_option_on_my_behalf_oauth_setup_version', $notReady);
-    $verify($resolve()->ID === $userId, 'Filtered readiness cannot change verified managed authority.');
-    remove_filter('pre_option_on_my_behalf_oauth_setup_version', $notReady);
     $gateInstalled = true;
     $setMarker($originalMarker, $testGate);
-    $verify(
-        Server::connection() === null,
-        'Raw non-ready state fences a previously verified bearer before its next authorization.',
-    );
-    $verify($resolve()->ID === 0 && Server::connection() === null, 'Raw non-ready setup must fail closed.');
+    $send('not-ready', 401);
     $setMarker($testGate, $originalMarker);
     $gateInstalled = false;
-    $verify($resolve()->ID === $userId, 'Restoring original setup releases the early readiness guard.');
-    $_SERVER['HTTP_HOST'] = 'not-the-owned-host.invalid:' . $parts['port'];
-    $verify($resolve()->ID === 0 && Server::connection() === null, 'Untrusted Host must fail closed.');
-    $_SERVER['HTTP_HOST'] = $parts['host'] . ':' . $parts['port'];
-    $verify($resolve()->ID === $userId, 'The early transport return must release the guard.');
-
-    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer invalid-owned-token';
-    $_SERVER['REQUEST_URI'] = '/wp-json/wp/v2/pages';
-    $GLOBALS['wp']->query_vars['rest_route'] = '/wp/v2/pages';
+    $events = $send('valid', 200);
     $verify(
-        $resolve()->ID === $priorId,
-        'Unrelated REST requests must preserve the native/provider identity.',
+        $events['reader'] === 0 && $events['permission'] === $subject && $events['handler'] === $subject
+            && isset($events['before'], $events['dispatch'], $events['after']),
+        'Yoast can resolve the native user during reader validation. Only Adapter callbacks get the live subject.',
     );
-    $sentinel = new WP_Error('owned-native-provider-result');
     $verify(
-        (new Server())->authenticationErrors($sentinel) === $sentinel,
-        'Unrelated REST authentication results must remain untouched.',
+        $events['internal'] === [0, null] && $events['public'] === 200 && $events['private'] === 401
+            && $events['resumed'] === $subject && $events['after-denial'] === $subject
+            && $events['options'] === 200 && $events['after-options'] === $subject,
+        'Internal REST callbacks stay anonymous and the outer authority returns after success and denial.',
     );
 } finally {
-    // Clear the temporary verified connection as well as native request/user state.
-    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer invalid-owned-token';
-    $GLOBALS['wp']->query_vars['rest_route'] = McpServer::REST_PATH;
-    (new Server())->determineUser(0);
-    remove_filter('determine_current_user', $observer, 29);
-    remove_filter('determine_current_user', $priorIdentity, 25);
-    remove_filter('map_meta_cap', $capability, 11);
-    remove_filter('OnMyBehalf/isMcpAccessAvailableForUser', $availability, 10);
     if ($gateInstalled && (new Store())->readKeyOption(Runtime::SETUP_OPTION) === $testGate) {
         $setMarker($testGate, $originalMarker);
     }
-    remove_filter('pre_option_on_my_behalf_oauth_setup_version', $notReady);
-    $_SERVER = $savedServer;
-    $GLOBALS['wp']->query_vars = $savedRoute;
-    wp_set_current_user($savedUser);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove this run's exclusive MU file.
+    unlink($path);
 }
 
-echo wp_json_encode([
-    'assertions' => $checks,
-    'actual_yoast_hook' => $yoastHook,
-    'maximum_current_user_resolutions' => $maximumResolutions,
-    'native_reader_checks' => $readerChecks,
-    'wordpress' => get_bloginfo('version'),
-    'yoast' => WPSEO_VERSION,
-]) . "\n";
+WP_CLI::success(sprintf('%d native OAuth and Yoast assertions passed.', $checks));

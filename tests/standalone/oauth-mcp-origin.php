@@ -70,6 +70,7 @@ if (!in_array($case, $cases, true)) {
     throw new InvalidArgumentException('Unknown standalone case.');
 }
 require __DIR__ . '/../support/admin-access-fixture.php';
+require_once wordpressSourceRoot() . '/wp-includes/rest-api/class-wp-rest-request.php';
 use OnMyBehalf\OAuth\Server;
 use OnMyBehalf\OAuth\Runtime;
 use OnMyBehalf\OAuth\Repository;
@@ -316,29 +317,35 @@ $server = new Server();
 $_GET = [];
 $_SERVER['REQUEST_URI'] = (string) wp_parse_url(Server::resource(), PHP_URL_PATH);
 $assert(
-    Server::isResourceRequest() === ($case !== 'plain-route'),
-    'Pretty routes are recognized, but a plain-route path alone does not select MCP.',
+    !Server::isResourceRequest(),
+    'A pretty URL or plain path alone never establishes an authenticated request.',
 );
 $_GET['rest_route'] = OnMyBehalf\Features\McpServer::REST_PATH;
 $assert(
-    Server::isResourceRequest() && !is_wp_error(Server::requestPermission()),
-    'The configured machine request recognizes the canonical native query route.',
+    !Server::isResourceRequest() && !is_wp_error(Server::requestPermission()),
+    'A valid machine origin and canonical native query route alone never establish an authenticated request.',
 );
 $_SERVER['REQUEST_METHOD'] = 'OPTIONS';
+$checkRequest = static function () use ($server): mixed {
+    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Preserve the exact fixture method for policy checks.
+    $request = new WP_REST_Request($_SERVER['REQUEST_METHOD'], OnMyBehalf\Features\McpServer::REST_PATH);
+    $server->observeRequest([], $request);
+    return $server->authenticationErrors(null);
+};
 $_SERVER['HTTP_ORIGIN'] = 'http://localhost:6274';
 $assert(
-    $server->authenticationErrors(null) === null && Server::connection() === null,
+    $checkRequest() === null && Server::connection() === null,
     'Configured-origin OPTIONS reaches native REST without bearer authentication, including plain query routes.',
 );
 $_GET['_method'] = 'POST';
 $assert(
-    $server->authenticationErrors(null)->get_error_data()['status'] === 401,
+    $checkRequest()->get_error_data()['status'] === 401,
     'Configured-origin preflight cannot be changed into unauthenticated execution by native method override.',
 );
 unset($_GET['_method']);
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $assert(
-    $server->authenticationErrors(null)->get_error_data()['status'] === 401,
+    $checkRequest()->get_error_data()['status'] === 401,
     'Configured-origin actual MCP requests still need a bearer.',
 );
 unset($_SERVER['HTTP_ORIGIN']);
@@ -384,7 +391,7 @@ foreach (
         'Wrong or malformed authorities fail closed.',
     );
     $assert(
-        $server->authenticationErrors(null)->get_error_data()['status'] === 503,
+        $checkRequest()->get_error_data()['status'] === 503,
         'Preflight cannot bypass the configured machine authority.',
     );
 }
@@ -397,7 +404,7 @@ if ($local) {
             'Invalid browser Origins remain forbidden.',
         );
         $assert(
-            $server->authenticationErrors(null)->get_error_data()['status'] === 403,
+            $checkRequest()->get_error_data()['status'] === 403,
             'Configured local OPTIONS retains the exact browser Origin guard.',
         );
     }

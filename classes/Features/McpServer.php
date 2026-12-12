@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace OnMyBehalf\Features;
 
+use OnMyBehalf\OAuth\ManagedHttpTransport;
 use OnMyBehalf\Utils\AbilityAccess;
 use WP\MCP\Abilities\McpAbilityExposure;
 use WP\MCP\Core\McpAdapter;
@@ -27,6 +28,11 @@ final class McpServer
     ];
 
     private static ?McpAdapter $registeredAdapter = null;
+
+    public static function owns(object $server): bool
+    {
+        return self::$registeredAdapter?->get_server(self::ID) === $server;
+    }
 
     /** Local registration only; does not dispatch a REST request or test external reachability. */
     public static function registrationIssue(): ?string
@@ -126,7 +132,7 @@ final class McpServer
             __('On My Behalf – MCP Access', 'on-my-behalf-mcp-access'),
             $instructions,
             '1.0.0',
-            [HttpTransport::class],
+            [ManagedHttpTransport::class],
             null,
             null,
             $tools,

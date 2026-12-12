@@ -248,11 +248,17 @@ foreach ($GLOBALS['transport_routes'] as [$namespace, $route, $args]) {
         'Every native OAuth route rejects a rebinding origin before its controller.',
     );
 }
-$GLOBALS['wp'] = (object) ['query_vars' => ['rest_route' => '/on-my-behalf/v1/mcp']];
+$checkRequest = static function (mixed $result = null) use ($server): mixed {
+    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Preserve the exact fixture method for policy checks.
+    $request = new WP_REST_Request($_SERVER['REQUEST_METHOD'], '/on-my-behalf/v1/mcp');
+    $server->observeRequest([], $request);
+    return $server->authenticationErrors($result);
+};
+$_SERVER['REQUEST_METHOD'] = 'POST';
 $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer invalid';
 $assert(
-    $server->determineUser(7) === 0
-        && $server->authenticationErrors(true)->get_error_data()['status'] === 403,
+    Server::connection() === null
+        && $checkRequest(true)->get_error_data()['status'] === 403,
     'Managed MCP authentication rejects invalid Origin before keys and never falls back to a cookie.',
 );
 $configure();
@@ -262,42 +268,42 @@ $_SERVER['HTTP_ORIGIN'] = 'http://localhost:6274';
 $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] = 'POST';
 $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] = 'authorization, content-type';
 $assert(
-    $server->authenticationErrors(null) === null && Server::connection() === null,
+    $checkRequest() === null && Server::connection() === null,
     'Unauthenticated local preflight reaches native REST without creating a connection.',
 );
 $nativeError = new WP_Error('native_authentication_error', 'Owned native authentication failure.');
 $assert(
-    $server->authenticationErrors($nativeError) === $nativeError,
+    $checkRequest($nativeError) === $nativeError,
     'OPTIONS does not override a native authentication error.',
 );
 $_SERVER['HTTP_ORIGIN'] = 'https://evil.example';
 $assert(
-    $server->authenticationErrors(null)->get_error_data()['status'] === 403,
+    $checkRequest()->get_error_data()['status'] === 403,
     'OPTIONS never bypasses the intentional local browser Origin policy.',
 );
 $configure('https://remote.test');
 $_SERVER['REMOTE_ADDR'] = '192.0.2.1';
 $_SERVER['HTTP_ORIGIN'] = 'https://browser-client.example';
 $assert(
-    $server->authenticationErrors(null) === null && Server::connection() === null,
+    $checkRequest() === null && Server::connection() === null,
     'HTTPS cross-origin preflight needs no bearer and authenticates no MCP connection.',
 );
 $_GET['_method'] = 'POST';
 $assert(
-    $server->authenticationErrors(null)->get_error_data()['status'] === 401,
+    $checkRequest()->get_error_data()['status'] === 401,
     'OPTIONS with native query-method override cannot reach unauthenticated MCP execution.',
 );
 unset($_GET['_method']);
 $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = 'POST';
 $assert(
-    $server->authenticationErrors(null)->get_error_data()['status'] === 401,
+    $checkRequest()->get_error_data()['status'] === 401,
     'OPTIONS with native header-method override cannot reach unauthenticated MCP execution.',
 );
 unset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']);
 foreach (['POST', 'GET', 'HEAD', 'DELETE', 'options', 'OPTIONS ', 'OPTI\\ONS'] as $method) {
     $_SERVER['REQUEST_METHOD'] = $method;
     $assert(
-        $server->authenticationErrors(null)->get_error_data()['status'] === 401,
+        $checkRequest()->get_error_data()['status'] === 401,
         'Only the exact OPTIONS method is eligible for preflight; bearer required for: ' . $method,
     );
 }
@@ -305,7 +311,7 @@ $_SERVER['REQUEST_METHOD'] = 'OPTIONS';
 $configure();
 $_SERVER['REMOTE_ADDR'] = '192.0.2.1';
 $assert(
-    $server->authenticationErrors(null)->get_error_data()['status'] === 503,
+    $checkRequest()->get_error_data()['status'] === 503,
     'Preflight does not bypass local peer validation.',
 );
 $assert(
@@ -341,8 +347,46 @@ try {
         'The local exception never authorizes a new action from a non-local peer.',
     );
 }
-// Forwarded Apache credentials must pass the same checks even when Nyholm reads server variables itself.
 OnMyBehalf\OAuth\Runtime::load();
+$previousServer = $_SERVER;
+$authorization = 'bAsIc  ' . base64_encode('client:%2B/one:two');
+$_SERVER = [
+    'REQUEST_METHOD' => 'POST',
+    'HTTP_HOST' => 'site.test:8443',
+    'REQUEST_SCHEME' => 'https',
+    'SERVER_PROTOCOL' => 'HTTP/2.0',
+    'REQUEST_URI' => '/index.php?unvalidated=raw',
+    'QUERY_STRING' => 'unvalidated=raw',
+    'HTTP_X_FORWARDED_PROTO' => 'http',
+    'HTTP_X_FIXTURE_HEADER' => 'not part of OAuth',
+    'HTTP_COOKIE' => 'fixture_cookie=unused',
+    'PHP_AUTH_USER' => 'unused',
+    'FIXTURE_SERVER_SETTING' => 'not part of the request',
+    'HTTP_AUTHORIZATION' => $authorization,
+];
+$query = ['state' => '  +& exact state  '];
+$post = ['client_secret' => 'literal+&%2B'];
+$request = Server::request(query: $query, post: $post);
+$assert(
+    $request->getServerParams() == [
+        'REQUEST_METHOD' => 'POST',
+        'HTTP_HOST' => 'site.test:8443',
+        'REQUEST_SCHEME' => 'https',
+        'SERVER_PROTOCOL' => 'HTTP/2.0',
+        'REQUEST_URI' => '/index.php',
+    ]
+        && (string) $request->getUri() === 'https://site.test:8443/index.php'
+        && $request->getMethod() === 'POST' && $request->getProtocolVersion() === '2.0',
+    'The PSR request keeps only validated SAPI metadata, not raw query, proxy hints or unrelated environment.',
+);
+$assert(
+    $request->getQueryParams() === $query && $request->getParsedBody() === $post
+        && $request->getHeader('Authorization') === [$authorization]
+        && !$request->hasHeader('Cookie') && !$request->hasHeader('X-Fixture-Header'),
+    'Only Authorization crosses the header boundary and opaque OAuth parameters remain exact.',
+);
+$_SERVER = $previousServer;
+// Forwarded Apache credentials must pass the same checks when reading the request from SAPI.
 foreach (['bEaReR  abc._~+/-==', 'bAsIc  ' . base64_encode('client:%2B/one:two')] as $value) {
     $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = $value;
     $assert(Server::request()->getHeader('Authorization') === [$value], 'Valid fallback bytes are unchanged.');

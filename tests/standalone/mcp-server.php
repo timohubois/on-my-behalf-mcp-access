@@ -137,9 +137,10 @@ class_alias(RuntimeProbe::class, Runtime::class);
 final class AdminResource
 {
     public static ?array $connection = null;
-    public static function requestPermission(): true|WP_Error
+    public static bool $managedHttp = false;
+    public static function isResourceRequest(): bool
     {
-        return true;
+        return self::$managedHttp;
     }
     public static bool $current = true;
     public static function connection(): ?array
@@ -542,15 +543,6 @@ $state = $policyState;
 // HTTP/STDIO context, exact grants, native denials and original protocol records.
 class_alias(AdminResource::class, 'OAuthContext');
 
-function mcpTestRequest(string $route, ?string $authorization = null): WP_REST_Request
-{
-    $request = new WP_REST_Request('POST', $route);
-    if ($authorization !== null) {
-        $request->set_header('Authorization', $authorization);
-    }
-    return $request;
-}
-
 // phpcs:ignore Squiz.Classes.ValidClassName.NotCamelCaps -- This double uses the original API class name and namespace.
 final class WP_CLI
 {
@@ -658,7 +650,6 @@ $feature = new AccessManagement();
 $native = $state['catalog'][0];
 $sentinel = new stdClass();
 $nativeError = new WP_Error();
-$request = mcpTestRequest('/on-my-behalf/v1/mcp', 'Bearer test');
 $connection = [
     'id' => 'grant-1',
     'user_id' => 7,
@@ -671,7 +662,6 @@ $connection = [
 ];
 $fullConnection = $connection;
 OAuthContext::$connection = $connection;
-$ordinary = mcpTestRequest('/wp/v2/posts');
 
 $assert(
     $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
@@ -681,48 +671,8 @@ $assert(
     $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) === $sentinel,
     'Ordinary pre-execution remains unchanged.',
 );
-$feature->beginRequest(null, [], $ordinary);
-$assert(
-    $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
-    'Unrelated REST work is not restricted.',
-);
-$feature->endRequest(null, [], $ordinary);
-foreach (['/on-my-behalf/v1/MCP', '/On-My-BeHaLf/V1/mCp'] as $mixedRoute) {
-    $mixed = mcpTestRequest($mixedRoute, 'Bearer test');
-    $assert(
-        $feature->beginRequest(null, [], $mixed) === null,
-        'Case-variant route enters the same managed context.',
-    );
-    $mixedRecords = [['name' => 'on-my-behalf/get-posts'], ['name' => 'on-my-behalf/get-field-definition']];
-    $mixedResult = $feature->abilityResult(
-        ['abilities' => $mixedRecords],
-        'mcp-adapter/discover-abilities',
-        [],
-        $native,
-    );
-    $assert(
-        $mixedResult['abilities'] === [$mixedRecords[0]],
-        'Case-variant discovery cannot leak unapproved records.',
-    );
-    $assert(
-        $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) === $sentinel,
-        'Approved outer ability may enter on a case-variant route.',
-    );
-    $assert(
-        $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
-        'A nested unapproved ability remains denied on the same case-variant route.',
-    );
-    $assert(
-        $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) instanceof WP_Error,
-        'Case-variant route keeps native permission restrictions active.',
-    );
-    $feature->endRequest(null, [], $mixed);
-    $assert(
-        $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) === $sentinel,
-        'Case-variant context is cleared on completion.',
-    );
-}
-$assert($feature->beginRequest(null, [], $request) === null, 'Current OAuth-authenticated user enters MCP.');
+// This seam supplies only the approval context. Real route and identity transitions run in the native suite.
+OAuthContext::$managedHttp = true;
 $assert(
     $feature->beforeAbility($sentinel, 'on-my-behalf/get-posts', [], $native) === $sentinel,
     'Native execution sentinel is preserved for allowed operations.',
@@ -819,32 +769,11 @@ foreach (
         'Invalid context cannot use infrastructure.',
     );
 }
-OAuthContext::$connection = $connection;
-$assert(
-    $feature->beginRequest(null, [], mcpTestRequest('/on-my-behalf/v1/mcp', 'Bearer test')) === null,
-    'Verified bearer context is accepted.',
-);
-$feature->endRequest(null, [], $request);
 OAuthContext::$connection = null;
 $assert(
-    $feature->beginRequest(null, [], mcpTestRequest('/on-my-behalf/v1/mcp', 'Bearer test')) instanceof
-        WP_Error,
-    'Bearer without a verified connection cannot fall back to cookies.',
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
+    'Missing live approval cannot fall through to account-wide authority.',
 );
-$feature->endRequest(null, [], $request);
-foreach ([null, 'Basic application-password', 'Bearer test'] as $header) {
-    OAuthContext::$connection = null;
-    $assert(
-        $feature->beginRequest(null, [], mcpTestRequest('/on-my-behalf/v1/mcp', $header)) instanceof
-            WP_Error,
-        'Cookies, Application Passwords and an unverified bearer cannot use old account opt-in.',
-    );
-    $assert(
-        $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
-        'Denied HTTP authentication cannot fall through to account-wide authority.',
-    );
-    $feature->endRequest(null, [], $request);
-}
 OAuthContext::$connection = $fullConnection;
 
 $names = ['allowed-tool', 'blocked-tool', 'native-direct', 'infra', 'allowed-resource', 'allowed-prompt'];
@@ -1126,19 +1055,17 @@ $assert(
 OAuthContext::$connection = $connection;
 $state['caps']['read'] = false;
 $assert(
-    $feature->beginRequest(null, [], $request) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Native read capability remains required.',
 );
-$feature->endRequest(null, [], $request);
 $state['caps']['read'] = true;
 $actor = 0;
 $assert(
-    $feature->beginRequest(null, [], $request) instanceof WP_Error,
+    $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'Anonymous HTTP transport is denied.',
 );
-$feature->endRequest(null, [], $request);
 $actor = 7;
-$feature->endRequest(null, [], $request);
+OAuthContext::$managedHttp = false;
 OAuthContext::$connection = null;
 $assert(
     $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
@@ -1150,7 +1077,7 @@ $previewTool = new Component(PreviewLinks::ABILITY);
 $previewServer = new AdapterServer(['create-preview-link' => $previewTool]);
 $previewList = [new ProtocolRecord('create-preview-link')];
 OAuthContext::$connection = $connection;
-$feature->beginRequest(null, [], $request);
+OAuthContext::$managedHttp = true;
 $assert(
     $feature->tools($previewList, $previewServer) === []
         && $feature->beforeTool([], 'create-preview-link', $previewTool, $previewServer) instanceof WP_Error,
@@ -1162,7 +1089,7 @@ $assert(
         && $feature->beforeTool([], 'create-preview-link', $previewTool, $previewServer) === [],
     'Managed HTTP offers draft preview when approved; its provider still checks object access.',
 );
-$feature->endRequest(null, [], $request);
+OAuthContext::$managedHttp = false;
 OAuthContext::$connection = null;
 WP_CLI::$arguments = ['mcp-adapter', 'serve'];
 WP_CLI::$assocArgs = ['server' => 'on-my-behalf'];
@@ -1251,16 +1178,6 @@ foreach (
     );
 }
 WP_CLI::$arguments = ['eval'];
-$defaultRequest = mcpTestRequest('/mcp/mcp-adapter-default-server', 'Bearer synthetic');
-$assert(
-    $feature->beginRequest(null, [], $defaultRequest) === null,
-    'Official default route never enters On My Behalf – MCP Access context.',
-);
-$assert(
-    $feature->beforeAbility($sentinel, 'on-my-behalf/get-field-definition', [], $native) === $sentinel,
-    'Default HTTP route preserves native execution.',
-);
-$feature->endRequest(null, [], $defaultRequest);
 $defaultServer = new AdapterServer($server->components, 'mcp-adapter-default-server');
 $assert(
     $feature->tools($list, $defaultServer) === $list,
@@ -1288,15 +1205,12 @@ $assert(
     'Official default direct prompt remains native.',
 );
 $state['ready'] = false;
-$assert(
-    $feature->beginRequest(null, [], $request) instanceof WP_Error,
-    'Missing exact OAuth readiness never enables an HTTP fallback.',
-);
+OAuthContext::$managedHttp = true;
 $assert(
     $feature->permission(true, 'on-my-behalf/get-posts', [], $native) instanceof WP_Error,
     'HTTP remains fail closed when setup is unavailable.',
 );
-$feature->endRequest(null, [], $request);
+OAuthContext::$managedHttp = false;
 $assert(
     $feature->permission(true, 'on-my-behalf/get-field-definition', [], $native) === true,
     'Feature disabled leaves existing native behavior intact.',

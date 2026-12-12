@@ -213,6 +213,8 @@ final class Registration
             }
             ++$global['count'];
             ++$peer['count'];
+            $global['identity'] = $identity;
+            $peer['identity'] = $identity;
             $store->put('registration', 'global', $global, $global['expires']);
             $store->put('registration', $peerKey, $peer, $peer['expires']);
             $id = bin2hex(random_bytes(24));
@@ -224,6 +226,7 @@ final class Registration
                 'secret_hash' => '',
                 'revoked' => false,
                 'dynamic' => true,
+                'identity' => $identity,
                 'grant_types' => $metadata['grant_types'],
                 'issued_at' => $now,
                 'expires' => $now + DAY_IN_SECONDS,

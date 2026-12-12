@@ -30,14 +30,17 @@ $http = new Server();
 $preResetGrant = array_replace($selfService, ['id' => bin2hex(random_bytes(24))]);
 $preResetTokens = $issueForGrant($preResetGrant);
 $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $preResetTokens['access_token'];
+$bearerRequest = $requestForBearer();
+$access = Server::authenticate($bearerRequest);
+$current = static fn() => $access->asSubject($bearerRequest, static fn() => Server::connection());
 verify(
-    $http->determineUser(8) === 7 && Server::connection()['id'] === $preResetGrant['id'],
+    $access instanceof Server && $current()['id'] === $preResetGrant['id'] && Server::connection() === null,
     'The user has a real verified bearer before reset.',
 );
 $GLOBALS['availability_filter'] = static fn(bool $available, WP_User $user): bool => $available
     && $user->ID !== 7;
 verify(
-    Server::connection() === null,
+    is_wp_error($current()),
     'Availability withdrawal applies to an already verified bearer at its next operation.',
 );
 $oldRefresh = array_replace($refresh, ['refresh_token' => $preResetTokens['refresh_token']]);
@@ -48,7 +51,7 @@ verify(
 );
 unset($GLOBALS['availability_filter']);
 verify(
-    Server::connection()['id'] === $preResetGrant['id'],
+    $current()['id'] === $preResetGrant['id'],
     'Restoring availability permits the unchanged live bearer.',
 );
 
@@ -130,6 +133,7 @@ $_GET = [];
 
 $resetThenInitialize = static function (OAuthTestDB $db) use (
     $http,
+    $current,
     $oldRefresh,
     $preResetConsent,
     $redeem,
@@ -146,7 +150,7 @@ $resetThenInitialize = static function (OAuthTestDB $db) use (
         'The modeled lost acknowledgement left a durable non-ready gate.',
     );
     verify(
-        Server::connection() === null
+        is_wp_error($current())
             && $http->token(tokenTestRequest($oldRefresh))->get_status() === 503
             && $http->token(tokenTestRequest($redeem))->get_status() === 503,
         'The gate fences the verified bearer, queued code and live refresh.',
@@ -161,7 +165,7 @@ $resetThenInitialize = static function (OAuthTestDB $db) use (
         'Explicit fresh confirmation completes the reset.',
     );
     verify(
-        Server::connection() === null
+        is_wp_error($current())
             && $http->token(tokenTestRequest($oldRefresh))->get_status() === 503
             && $http->token(tokenTestRequest($redeem))->get_status() === 503,
         'Completed reset remains unconfigured and rejects old authority.',
@@ -189,8 +193,8 @@ verify(
 );
 verify(
     Runtime::identity() !== $beforeReplacement
-        && Server::connection() === null
-        && $http->determineUser(8) === 0,
+        && is_wp_error($current())
+        && is_wp_error($withBearer()) && Server::connection() === null,
     'The original bearer cannot establish or carry a verified principal into the later identity.',
 );
 verify(

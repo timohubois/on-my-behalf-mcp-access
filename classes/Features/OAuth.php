@@ -35,8 +35,12 @@ final class OAuth
     {
         $server = new Server();
         add_filter('application_password_is_api_request', [$server, 'applicationPasswordApiRequest'], 30);
-        add_filter('determine_current_user', [$server, 'determineUser'], 30);
+        add_filter('rest_allowed_cors_headers', [$server, 'observeRequest'], 10, 2);
         add_filter('rest_authentication_errors', [$server, 'authenticationErrors'], 110);
+        add_filter('rest_pre_dispatch', [$server, 'suspend'], PHP_INT_MIN, 3);
+        add_filter('rest_pre_dispatch', [$server, 'resume'], PHP_INT_MAX, 3);
+        add_filter('rest_request_after_callbacks', [$server, 'resume'], PHP_INT_MAX, 3);
+        add_filter('rest_post_dispatch', [$server, 'finishRequest'], 10, 3);
         add_action('rest_api_init', [$server, 'routes']);
         add_action('parse_request', [$server, 'wellKnown'], 0);
         add_action('on_my_behalf_oauth_cleanup', [$this, 'cleanup']);

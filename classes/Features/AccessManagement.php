@@ -15,20 +15,14 @@ use OnMyBehalf\Utils\UserAccess;
 use WP_Ability;
 use WP_CLI\Fetchers\User as CliUser;
 use WP_Error;
-use WP_REST_Request;
 use WP\MCP\Core\McpAdapter;
 
 defined('ABSPATH') || exit;
 
 final class AccessManagement
 {
-    private int $httpDepth = 0;
-
     public function __construct()
     {
-        add_filter('rest_request_before_callbacks', [$this, 'beginRequest'], 10, 3);
-        add_filter('rest_request_after_callbacks', [$this, 'endRequest'], 10, 3);
-        add_filter('rest_post_dispatch', [$this, 'challenge'], 10, 3);
         add_filter('wp_pre_execute_ability', [$this, 'beforeAbility'], 100, 4);
         add_filter('wp_ability_permission_result', [$this, 'permission'], 100, 4);
         add_filter('wp_ability_execute_result', [$this, 'abilityResult'], 100, 4);
@@ -39,70 +33,6 @@ final class AccessManagement
         add_filter('mcp_adapter_tool_call_result', [$this, 'toolResult'], 100, 5);
         add_filter('mcp_adapter_pre_resource_read', [$this, 'beforeResource'], 100, 4);
         add_filter('mcp_adapter_pre_prompt_get', [$this, 'beforePrompt'], 100, 4);
-    }
-
-    public function beginRequest(mixed $response, array $handler, WP_REST_Request $request): mixed
-    {
-        if (strcasecmp($request->get_route(), McpServer::REST_PATH) !== 0) {
-            return $response;
-        }
-        ++$this->httpDepth;
-        if ($response !== null) {
-            return $response;
-        }
-        if (!Runtime::isReady()) {
-            return $this->denied();
-        }
-        $permission = Server::requestPermission();
-        if (is_wp_error($permission)) {
-            return $permission;
-        }
-        $userId = get_current_user_id();
-        $connection = Server::connection();
-        if (
-            !$userId
-            || $connection === null
-            || !preg_match('/^Bearer\s+\S/i', trim((string) $request->get_header('authorization')))
-        ) {
-            return new WP_Error(
-                'on_my_behalf_authentication_required',
-                __(
-                    'A valid OAuth access token is required. Connect through your MCP application.',
-                    'on-my-behalf-mcp-access',
-                ),
-                ['status' => 401],
-            );
-        }
-        if (!$this->eligible($connection)) {
-            return $this->denied();
-        }
-        return $response;
-    }
-
-    public function endRequest(mixed $response, array $handler, WP_REST_Request $request): mixed
-    {
-        if (strcasecmp($request->get_route(), McpServer::REST_PATH) === 0) {
-            $this->httpDepth = max(0, $this->httpDepth - 1);
-        }
-        return $response;
-    }
-
-    public function challenge(mixed $response, object $server, WP_REST_Request $request): mixed
-    {
-        if (
-            strcasecmp($request->get_route(), McpServer::REST_PATH) !== 0
-            || !($response instanceof \WP_HTTP_Response)
-            || $response->get_status() !== 401
-            || !Runtime::isReady()
-        ) {
-            return $response;
-        }
-        $response->header(
-            'WWW-Authenticate',
-            'Bearer resource_metadata="' . Server::resourceMetadataUrl() . '", scope="mcp"',
-        );
-        $response->header('Cache-Control', 'no-store');
-        return $response;
     }
 
     /** Deny outside-grant execution before invoking provider callbacks. */
@@ -299,7 +229,7 @@ final class AccessManagement
 
     private function active(): bool
     {
-        if ($this->httpDepth > 0) {
+        if (Server::isResourceRequest()) {
             return true;
         }
         $runner = $this->cliRunner();
@@ -364,7 +294,7 @@ final class AccessManagement
     private function approvedAbilities(): ?array
     {
         $connection = null;
-        if ($this->httpDepth > 0) {
+        if (Server::isResourceRequest()) {
             $connection = Server::connection();
         }
         if (!$this->eligible($connection)) {
@@ -389,7 +319,7 @@ final class AccessManagement
 
     private function eligible(?array $connection): bool
     {
-        if ($this->httpDepth > 0) {
+        if (Server::isResourceRequest()) {
             return $connection !== null
                 && $this->validConnection($connection)
                 && UserAccess::isAvailable(wp_get_current_user());

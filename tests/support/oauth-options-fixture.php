@@ -42,7 +42,11 @@ function is_multisite()
 }
 function get_current_user_id()
 {
-    return 7;
+    return $GLOBALS['oauth_current_user'] ?? 7;
+}
+function wp_set_current_user(int $id): void
+{
+    $GLOBALS['oauth_current_user'] = $id;
 }
 function add_option($name, $value, $deprecated = '', $autoload = null)
 {

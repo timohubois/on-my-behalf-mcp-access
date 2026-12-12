@@ -947,6 +947,74 @@ try {
         $registrationRepo->getClientEntity('expired-registration') === null,
         'Expired unused registration cannot authorize',
     );
+    $expired = time() - 60;
+    $temporary = str_repeat('6', 48);
+    $prior = str_repeat('7', 48);
+    $adopted = str_repeat('8', 48);
+    $rate = 'peer-' . str_repeat('9', 64);
+    $wrongRate = 'peer-' . str_repeat('a', 64);
+    $store->transaction(static function () use (
+        $store,
+        $registeredRow,
+        $expired,
+        $temporary,
+        $prior,
+        $adopted,
+        $rate,
+        $wrongRate,
+    ): void {
+        $base = array_replace($registeredRow, ['expires' => $expired]);
+        $store->put('client', $temporary, array_replace($base, ['id' => $temporary]), $expired);
+        $store->put('client', $prior, array_replace($base, [
+            'id' => $prior,
+            'identity' => str_repeat('b', 64),
+        ]), $expired);
+        $store->put('client', $adopted, array_replace($base, ['id' => $adopted, 'expires' => 0]));
+        $row = ['count' => 1, 'expires' => $expired, 'identity' => $registeredRow['identity']];
+        $store->put('registration', $rate, $row, $expired);
+        $store->put('registration', $wrongRate, array_replace($row, ['expires' => 0]), $expired);
+    });
+    $store->cleanup();
+    verify(
+        !$store->hasRecord('client', $temporary) && !$store->hasRecord('registration', $rate),
+        'Cleanup deletes provably expired current-identity registration and rate records.',
+    );
+    verify(
+        $store->hasRecord('client', $prior) && $store->hasRecord('client', 'expired-registration')
+            && $store->get('client', $adopted)['expires'] === 0
+            && $store->get('client', $registered['client_id']) === $registeredRow
+            && $store->hasRecord('registration', $wrongRate),
+        'Cleanup preserves prior-identity, ambiguous, retained and live registrations and inconsistent rate rows.',
+    );
+    $lastClient = sprintf('%048x', 1501);
+    $lastRate = 'peer-' . sprintf('%064x', 1501);
+    $store->transaction(static function () use ($store, $registeredRow, $expired): void {
+        $rateRow = ['count' => 1, 'expires' => $expired, 'identity' => $registeredRow['identity']];
+        for ($i = 1; $i <= 1501; ++$i) {
+            $id = sprintf('%048x', $i);
+            $clientRow = array_replace($registeredRow, ['id' => $id, 'expires' => $expired]);
+            $store->put('client', $id, $clientRow, $expired);
+            $store->put('registration', 'peer-' . sprintf('%064x', $i), $rateRow, $expired);
+        }
+    });
+    $beforeCleanupWrites = $GLOBALS['oauth_test_db']->writes;
+    $store->cleanup();
+    verify(
+        $GLOBALS['oauth_test_db']->writes === $beforeCleanupWrites + 3000
+            && $store->hasRecord('client', $lastClient) && $store->hasRecord('registration', $lastRate),
+        'A cleanup run deletes at most 1500 rows per registration kind, oldest first.',
+    );
+    $store->cleanup();
+    verify(
+        $GLOBALS['oauth_test_db']->writes === $beforeCleanupWrites + 3002
+            && !$store->hasRecord('client', $lastClient) && !$store->hasRecord('registration', $lastRate),
+        'A later run drains the remaining recognized expired records.',
+    );
+    $store->cleanup();
+    verify(
+        $GLOBALS['oauth_test_db']->writes === $beforeCleanupWrites + 3002,
+        'Once the backlog is clear, another cleanup run writes nothing.',
+    );
     for ($i = 0; $i < 8; ++$i) {
         Registration::create($store, $metadata, '192.0.2.1');
     }
@@ -1617,6 +1685,25 @@ try {
         );
     }
     $http = new Server();
+    // Exercise credential validation and scoped user changes in isolation. Native tests own REST dispatch.
+    $requestForBearer = static function (string $route = '/on-my-behalf/v1/mcp') use ($http): WP_REST_Request {
+        $request = new WP_REST_Request('POST', $route);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Copy the exact fixture credential as Core does.
+        $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
+        if ($header !== null) {
+            $request->set_header('Authorization', $header);
+        }
+        $http->observeRequest([], $request);
+        return $request;
+    };
+    $withBearer = static function (?callable $operation = null) use ($requestForBearer): mixed {
+        $request = $requestForBearer();
+        $access = Server::authenticate($request);
+        if (is_wp_error($access)) {
+            return $access;
+        }
+        return $access->asSubject($request, $operation ?? static fn() => Server::connection());
+    };
     $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer synthetic-unrelated-provider';
     $nativeError = new WP_Error('another_provider_error');
     foreach ([true, false] as $enabled) {
@@ -1629,48 +1716,32 @@ try {
                 '/MCP/MCP-ADAPTER-DEFAULT-SERVER',
             ] as $route
         ) {
-            $GLOBALS['wp'] = (object) ['query_vars' => ['rest_route' => $route]];
+            $otherRequest = $requestForBearer($route);
             verify(
-                $http->determineUser(7) === 7,
-                'Unrelated REST bearer authentication preserves native/provider identity',
-            );
-            verify(
-                $http->authenticationErrors($nativeError) === $nativeError,
-                'Unrelated REST bearer authentication preserves provider results',
+                $http->authenticationErrors(null) === null && $http->authenticationErrors($nativeError) === $nativeError
+                    && is_wp_error(Server::authenticate($otherRequest)) && get_current_user_id() === 7,
+                'Unrelated REST routes preserve native identity and authentication results.',
             );
         }
     }
-    $GLOBALS['wp']->query_vars['rest_route'] = '/on-my-behalf/v1/mcp';
-    verify($http->determineUser(7) === 0, 'Disabled MCP OAuth cannot fall back to another identity');
     verify(
-        $http->authenticationErrors(null)->get_error_code() === 'on_my_behalf_invalid_bearer',
-        'Disabled MCP bearer is rejected',
+        is_wp_error($withBearer()) && Server::connection() === null && get_current_user_id() === 7,
+        'Disabled MCP OAuth cannot fall back to another identity.',
     );
     $GLOBALS['test_options'][Runtime::SETUP_OPTION] = '1';
-    unset($_SERVER['HTTP_AUTHORIZATION'], $GLOBALS['wp']);
-    $urlCalls = $GLOBALS['resource_url_calls'];
-    verify($http->determineUser(7) === 7, 'Ordinary native identity is preserved without a bearer');
-    verify(
-        $http->authenticationErrors($nativeError) === $nativeError,
-        'Ordinary native authentication result is preserved without a bearer',
-    );
-    verify(
-        $GLOBALS['resource_url_calls'] > $urlCalls,
-        'Authentication checks the managed route even when no bearer was supplied',
-    );
     foreach ([null, 'Basic synthetic-application-password'] as $header) {
-        $GLOBALS['wp'] = (object) ['query_vars' => ['rest_route' => '/on-my-behalf/v1/mcp']];
         unset($_SERVER['HTTP_AUTHORIZATION']);
         if ($header !== null) {
             $_SERVER['HTTP_AUTHORIZATION'] = $header;
         }
-        verify($http->determineUser(7) === 7, 'Native identity resolution remains native without a bearer');
+        $requestForBearer();
         verify(
-            $http->authenticationErrors(null)->get_error_code() === 'on_my_behalf_invalid_bearer',
-            'Managed HTTP rejects cookie/Application Password identities without current OAuth',
+            $http->authenticationErrors(null)->get_error_code() === 'on_my_behalf_invalid_bearer'
+                && get_current_user_id() === 7 && Server::connection() === null,
+            'Managed HTTP rejects cookie/Application Password identities without modifying the native account.',
         );
     }
-    unset($_SERVER['HTTP_AUTHORIZATION'], $GLOBALS['wp']);
+    unset($_SERVER['HTTP_AUTHORIZATION']);
     // Native account grants remain usable without administrator ceiling privileges.
     $admin = new OnMyBehalf\Admin\Applications();
     verify(OnMyBehalf\OAuth\Approvals::canManage(7), 'Ordinary owner can manage own grants');
@@ -2610,6 +2681,21 @@ try {
         parse_str(wp_parse_url($response->getHeaderLine('Location'), PHP_URL_QUERY), $code);
         return $exchange(array_replace($body, ['code' => $code['code']]));
     };
+    $firstApproval = $issueForGrant(array_replace($selfService, ['id' => 'same-app-first-approval']));
+    $secondApproval = $issueForGrant(array_replace($selfService, ['id' => 'same-app-second-approval']));
+    OnMyBehalf\OAuth\Approvals::revokeConnections(7, ['same-app-first-approval']);
+    denied(fn() => $validate($firstApproval['access_token']), 'The revoked approval cannot authorize access.');
+    denied(
+        fn() => $exchange(array_replace($refresh, ['refresh_token' => $firstApproval['refresh_token']])),
+        'The revoked approval cannot renew its access.',
+    );
+    $renewedApproval = $exchange(array_replace($refresh, ['refresh_token' => $secondApproval['refresh_token']]));
+    verify(
+        $validate($renewedApproval['access_token'])->getAttribute('on_my_behalf_connection')['id'] ===
+            'same-app-second-approval',
+        'Revocation leaves another approval for the same account and client able to renew and authorize.',
+    );
+
     // The fixture's original consent is 31 days ago: the former absolute family deadline is already past.
     $rollingGrant = array_replace($selfService, [
         'id' => 'rolling-family',
@@ -3457,7 +3543,7 @@ try {
     );
     $_GET = [];
 
-    // Real packaged League issuance/rotation and the native bearer hook on local HTTP, never live HTTP.
+    // Real packaged League issuance, rotation and bearer validation on local HTTP, never live HTTP.
     $beforeLocalServer = $_SERVER;
     $beforeLocalWp = $GLOBALS['wp'] ?? null;
     $GLOBALS['server_base'] = 'http://flynt-components.localhost:8084';
@@ -3517,121 +3603,108 @@ try {
         fn() => $validate($localTokens['access_token']),
         'Rotation still denies the replaced local access credential.',
     );
-    $GLOBALS['wp'] = (object) ['query_vars' => ['rest_route' => '/on-my-behalf/v1/mcp']];
+    wp_set_current_user(8);
     $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $localRotated['access_token'];
+    $beforeAuthenticationWrites = $GLOBALS['oauth_test_db']->writes;
+    $interrupted = $requestForBearer();
+    $http->finishRequest(new WP_REST_Response(null, 403), new stdClass(), $interrupted);
     verify(
-        (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
-        'The production bearer hook authenticates the exact local OAuth user/grant, not the prior cookie principal.',
+        is_wp_error(Server::authenticate($interrupted)) && Server::connection() === null,
+        'An early REST response retires an unused request without installing an identity.',
     );
+    $request = $requestForBearer('/On-My-BeHaLf/V1/mCp');
+    verify(
+        $http->authenticationErrors(true) === true && !Server::isResourceRequest() && get_current_user_id() === 8,
+        'Preliminary routing never installs a bearer subject.',
+    );
+    verify(is_wp_error(Server::authenticate(clone $request)), 'A separate request cannot use the HTTP credential.');
+    $access = Server::authenticate($request);
+    verify(
+        $access instanceof Server && is_wp_error(Server::authenticate($request))
+            && Server::connection() === null && get_current_user_id() === 8,
+        'Only the original request can consume validation, which alone never installs a subject.',
+    );
+    $subject = static fn() => [get_current_user_id(), Server::connection()];
+    verify(
+        is_wp_error($access->asSubject(clone $request, $subject))
+            && $access->asSubject($request, $subject) === [7, $localGrant]
+            && $subject() === [8, null],
+        'Only a matching operation sees the exact live grant and the prior account returns afterwards.',
+    );
+    rejectedAs(
+        fn() => $access->asSubject($request, static function () use ($access, $request, $subject): void {
+            verify(get_current_user_id() === 7, 'The operation starts as the verified subject.');
+            verify(is_wp_error($access->asSubject($request, $subject)), 'Nested authorization cannot replace it.');
+            throw new LogicException('Owned callback failure.');
+        }),
+        LogicException::class,
+        'The original callback exception remains visible.',
+    );
+    verify($subject() === [8, null], 'Callback exceptions also restore the native account and clear approval.');
     unset($_SERVER['HTTP_AUTHORIZATION']);
     $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'bEaReR  ' . $localRotated['access_token'];
     verify(
-        (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
+        $withBearer() === $localGrant && $subject() === [8, null],
         'Fallback preserves the exact bearer header for authentication and subsequent grant resolution.',
     );
     $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = "Bearer\t" . $localRotated['access_token'];
     verify(
-        (new Server())->determineUser(8) === 0 && Server::connection() === null,
-        'A malformed fallback bearer cannot retain the previous grant or use the cookie principal.',
+        is_wp_error($withBearer()) && $subject() === [8, null],
+        'A malformed fallback cannot retain the previous grant or use the cookie principal.',
     );
     unset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
     $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $localRotated['access_token'];
-
-    // Model current-user resolution from a native capability filter; actual WordPress/Yoast has a separate native gate.
     $readChecks = 0;
-    $nestedPrincipals = [];
-    $beforeAuthenticationWrites = $GLOBALS['oauth_test_db']->writes;
-    $GLOBALS['user_can_observer'] = static function (
-        $id,
-        $capability,
-    ) use (
-        &$readChecks,
-        &$nestedPrincipals,
-    ): void {
+    $GLOBALS['user_can_observer'] = static function ($id, $capability) use (&$readChecks): void {
         if ($capability !== 'read') {
             return;
         }
-        ++$readChecks;
-        // Bound the negative control instead of recursing until real database connections are exhausted.
-        if ($readChecks > 3) {
-            throw new RuntimeException('Bearer authentication recursively repeated the native reader check.');
+        if (++$readChecks > 4) {
+            throw new RuntimeException('Unexpected recursive reader check.');
         }
-        verify($id === 7, 'The reader capability remains bound to the grant subject');
-        $nestedPrincipals[] = (new Server())->determineUser(8);
-        verify(
-            Server::connection() === null,
-            'Nested resolution cannot expose a partially authenticated grant',
-        );
+        verify($id === 7, 'The native reader check uses the explicit grant subject.');
+        verify(Server::connection() === null, 'Reader filters cannot obtain partially validated authority.');
     };
     try {
         verify(
-            (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
-            'A current-user lookup during native reader validation does not recursively authenticate',
-        );
-        verify(
-            $readChecks > 0 && $readChecks <= 3 && array_unique($nestedPrincipals) === [0],
-            'Every nested lookup stays anonymous instead of inheriting the prior principal',
+            $withBearer() === $localGrant && $readChecks > 0 && $subject() === [8, null],
+            'Current-user and connection lookups during native capability validation remain bounded.',
         );
     } finally {
         unset($GLOBALS['user_can_observer']);
     }
-    verify(
-        (new Server())->determineUser(8) === 7,
-        'Successful authentication clears the re-entry guard for a later resolution',
-    );
     $GLOBALS['user_can_observer'] = static function (): void {
         throw new RuntimeException('Owned capability-filter exception.');
     };
     try {
         verify(
-            (new Server())->determineUser(8) === 0 && Server::connection() === null,
-            'Capability-filter exceptions fail closed without retaining an earlier connection',
+            is_wp_error($withBearer()) && $subject() === [8, null],
+            'Capability-filter exceptions fail closed and preserve the native account.',
         );
     } finally {
         unset($GLOBALS['user_can_observer']);
     }
-    verify(
-        (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
-        'Capability-filter exceptions always release the re-entry guard',
-    );
     $GLOBALS['admin_caps']['read'] = false;
-    verify(
-        (new Server())->determineUser(8) === 0 && Server::connection() === null,
-        'The guard never replaces or bypasses the native reader requirement',
-    );
+    verify(is_wp_error($withBearer()) && $subject() === [8, null], 'Native reader denial remains authoritative.');
     $GLOBALS['admin_caps']['read'] = true;
-    verify(
-        (new Server())->determineUser(8) === 7,
-        'Reader denial releases the guard for a later valid resolution',
-    );
     $GLOBALS['test_options'][Runtime::SETUP_OPTION] = null;
-    verify(
-        (new Server())->determineUser(8) === 0 && Server::connection() === null,
-        'Non-ready authentication fails closed',
-    );
+    verify(is_wp_error($withBearer()) && $subject() === [8, null], 'Non-ready authentication fails closed.');
     $GLOBALS['test_options'][Runtime::SETUP_OPTION] = '1';
-    verify((new Server())->determineUser(8) === 7, 'The early readiness return releases the re-entry guard');
     $_SERVER['HTTP_HOST'] = 'evil.test:8084';
-    verify(
-        (new Server())->determineUser(8) === 0 && Server::connection() === null,
-        'Unsafe transport authentication fails closed',
-    );
+    verify(is_wp_error($withBearer()) && $subject() === [8, null], 'Unsafe transport authentication fails closed.');
     $_SERVER['HTTP_HOST'] = 'flynt-components.localhost:8084';
-    verify((new Server())->determineUser(8) === 7, 'The early transport return releases the re-entry guard');
     $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer invalid-owned-token';
-    verify(
-        (new Server())->determineUser(8) === 0 && Server::connection() === null,
-        'Invalid bearer cannot retain a prior authenticated connection',
-    );
+    verify(is_wp_error($withBearer()) && $subject() === [8, null], 'Invalid bearer cannot retain a connection.');
     $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $localRotated['access_token'];
     verify(
-        (new Server())->determineUser(8) === 7 && Server::connection() === $localGrant,
-        'Credential-validation failure releases the guard without caching a token verdict',
+        $withBearer() === $localGrant && $subject() === [8, null],
+        'Credential-validation failure does not cache a token verdict.',
     );
     verify(
         $GLOBALS['oauth_test_db']->writes === $beforeAuthenticationWrites,
-        'Repeated, nested and rejected authentication never writes credentials or approvals',
+        'Repeated, nested and rejected authentication never writes credentials or approvals.',
     );
+    wp_set_current_user(7);
 
     foreach (
         [
@@ -3644,7 +3717,7 @@ try {
         $prior = $_SERVER[$header] ?? null;
         $_SERVER[$header] = $value;
         verify(
-            Server::connection() === null,
+            is_wp_error($access->asSubject($request, $subject)),
             'A verified local bearer cannot bypass changed peer/Host/Origin validation.',
         );
         denied(
@@ -3660,8 +3733,8 @@ try {
     $GLOBALS['server_base'] = 'https://example.test';
     $GLOBALS['ssl'] = true;
     verify(
-        Server::connection() === null,
-        'Even a cached verified identity cannot cross a canonical resource change.',
+        is_wp_error($access->asSubject($request, $subject)),
+        'Even a verified identity cannot cross a canonical resource change.',
     );
     denied(
         fn() => $validate($localRotated['access_token']),

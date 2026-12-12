@@ -115,9 +115,10 @@ $assert(
 foreach (
     [
         'application_password_is_api_request' => [[30, 1]],
-        'determine_current_user' => [[30, 1]],
+        'rest_allowed_cors_headers' => [[10, 2]],
         'rest_authentication_errors' => [[110, 1]],
-        'rest_request_before_callbacks' => [[10, 3]],
+        'rest_pre_dispatch' => [[PHP_INT_MIN, 3], [PHP_INT_MAX, 3]],
+        'rest_request_after_callbacks' => [[PHP_INT_MAX, 3]],
         'wp_ability_validate_input' => [[10, 3]],
         'wp_pre_execute_ability' => [[100, 4]],
         'parse_request' => [[0, 1], [0, 1]],
@@ -134,6 +135,7 @@ $assert(
         && $hooks['parse_request'][1][0] instanceof OnMyBehalf\OAuth\Server,
     'Draft preview and OAuth metadata keep their relative parse_request order at the same priority.',
 );
+$assert(!isset($hooks['determine_current_user']), 'Bearer authentication leaves global user resolution alone.');
 $assert(!isset($hooks['admin_init']), 'No Settings API toggle or automatic admin initialization remains.');
 $translationHooks = array_filter(
     $hooks['init'] ?? [],
@@ -517,6 +519,9 @@ require_once __DIR__ . '/../support/wordpress-source.php';
 $core = wordpressSourceRoot();
 require $core . '/wp-includes/class-wpdb.php';
 require $core . '/wp-admin/includes/class-wp-list-table.php';
+// Only the parent declaration is needed here. Native checks load both transport methods from the real Adapter.
+class_alias(get_class(new class {
+}), 'WP\\MCP\\Transport\\HttpTransport');
 OnMyBehalf\OAuth\Runtime::load();
 $classes = 0;
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/classes')) as $path) {
