@@ -121,6 +121,34 @@ $transaction = str_repeat('a', 64);
 ob_start();
 Consent::renderForm($transaction, 'Fixture editor', 'https://app.test/callback', $large);
 $largeForm = $parse(ob_get_clean());
+$warning = $largeForm->query(
+    '//form[@id="on-my-behalf-consent-form"]' .
+    '//p[@id="on-my-behalf-consent-access-warning" and not(ancestor::*[@hidden])]',
+)->item(0);
+$approve = $largeForm->query('//button[@name="decision" and @value="approve"]')->item(0);
+$assert(
+    $warning instanceof DOMElement
+        && str_contains($warning->textContent, 'act as you later without asking again')
+        && str_contains($warning->textContent, 'signed out of WordPress')
+        && str_contains($warning->textContent, 'receive private data')
+        && str_contains($warning->textContent, 'administrative tasks')
+        && str_contains($warning->textContent, 'change site settings')
+        && $approve?->getAttribute('aria-describedby') === $warning->getAttribute('id'),
+    'The approval control describes ongoing and potentially administrative access even without JavaScript.',
+);
+$assert(
+    str_contains($largeForm->document->textContent, 'must reconnect after its access token expires')
+        && !str_contains($largeForm->document->textContent, 'renew access automatically'),
+    'A code-only application is not described as being able to renew access.',
+);
+ob_start();
+Consent::renderForm($transaction, 'Fixture editor', 'https://app.test/callback', $large, canRefresh: true);
+$renewalForm = $parse(ob_get_clean());
+$assert(
+    str_contains($renewalForm->document->textContent, 'renew access automatically')
+        && str_contains($renewalForm->document->textContent, 'After 30 days without renewal'),
+    'A refresh-capable application explains automatic renewal and the inactivity limit.',
+);
 $fields = [];
 foreach ($largeForm->query('//*[@id="on-my-behalf-consent-form"]/descendant::*[@name and not(@form)]') as $field) {
     $fields[] = [$field->getAttribute('name'), $field->getAttribute('value')];

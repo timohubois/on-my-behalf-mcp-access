@@ -65,6 +65,7 @@ $resource = Server::resource();
     'client_name' => 'Disposable integration client',
     'redirect_uris' => [$callback],
     'token_endpoint_auth_method' => 'none',
+    'grant_types' => ['authorization_code', 'refresh_token'],
 ], JSON_THROW_ON_ERROR), 201);
 $client = json_decode($body, true, 16, JSON_THROW_ON_ERROR)['client_id'] ?? null;
 $assert(is_string($client) && $client !== '', 'Native dynamic registration returned a public client.');
@@ -106,6 +107,13 @@ $dom->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARN
 $xpath = new DOMXPath($dom);
 $form = $xpath->query('//form[.//button[@name="decision" and @value="approve"]]')->item(0);
 $assert($form instanceof DOMElement, 'Native consent has an explicit approval form.');
+$warningId = 'on-my-behalf-consent-access-warning';
+$warning = $xpath->query(".//p[@id='$warningId' and not(ancestor::*[@hidden])]", $form)->item(0);
+$assert(
+    $warning instanceof DOMElement && str_contains($warning->textContent, 'change site settings')
+        && $xpath->query(".//button[@value='approve' and @aria-describedby='$warningId']", $form)->length === 1,
+    'The no-JavaScript approval form discloses potentially administrative access before approval.',
+);
 $input = [];
 foreach ($xpath->query('.//input[@type="hidden"]', $form) as $field) {
     $input[$field->getAttribute('name')] = $field->getAttribute('value');
@@ -168,8 +176,27 @@ $cookies = [];
     'code_verifier' => $verifier,
     'resource' => $resource,
 ]);
-$token = json_decode($body, true, 16, JSON_THROW_ON_ERROR)['access_token'] ?? null;
-$assert(is_string($token) && $token !== '', 'The real token endpoint issued an access token.');
+$exchange = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
+$firstToken = $exchange['access_token'] ?? null;
+$refresh = $exchange['refresh_token'] ?? null;
+$assert(
+    is_string($firstToken) && $firstToken !== '' && is_string($refresh) && $refresh !== '',
+    'The real token endpoint issued access and refresh tokens.',
+);
+[$body] = $request(Server::tokenUrl(), [
+    'grant_type' => 'refresh_token',
+    'refresh_token' => $refresh,
+    'client_id' => $client,
+    'resource' => $resource,
+]);
+$renewal = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
+$token = $renewal['access_token'] ?? null;
+$rotated = $renewal['refresh_token'] ?? null;
+$assert(
+    is_string($token) && $token !== '' && $token !== $firstToken
+        && is_string($rotated) && $rotated !== '' && $rotated !== $refresh,
+    'The real token endpoint rotated the refresh token and issued new access for the same approval.',
+);
 
 $store = new Store();
 try {

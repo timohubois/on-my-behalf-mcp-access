@@ -46,9 +46,9 @@ No. The built-in WordPress content abilities work without either. ACF adds per-p
 
 = What can an approved app see or change? =
 
-An app can use only the MCP-enabled abilities you approve and only where your WordPress account and the provider allow it. The catalog depends on the site, including installed plugins. Approved abilities can expose private data or site settings and can change live content or other records if the provider allows it. Review each ability and approve only applications you trust. Our own content tools target posts, pages, eligible media, and applicable ACF fields.
+An app can act remotely as you, even while you’re signed out, using only the MCP-enabled abilities you approve and only where your WordPress account and the provider allow it. Depending on the site and installed plugins, approved abilities can send private data to the app or change live content, other records, or site settings. Review each ability and approve only applications you trust. Our own content tools target posts, pages, eligible media, and applicable ACF fields.
 
-Revoking an approval stops later requests from that application. It does not undo changes it already made.
+Revoking an approval stops future access through that approval. Other approvals for the same app stay in place. Revocation does not undo completed changes.
 
 = Who can open a draft preview link? =
 
@@ -68,7 +68,7 @@ Permanent removal of retained data is a separate site maintenance task.
 
 = How do I disconnect apps? =
 
-To disconnect one app, use **Revoke** on the **Applications** tab and disconnect it in the app. To disconnect everyone’s apps, a site administrator can open **Setup > Reset all app connections** and choose **Review reset**. Nothing changes until you confirm. Resetting doesn’t undo changes apps made.
+Use **Revoke** on the **Applications** tab to withdraw an approval. An app can have more than one approval, so revoke each affected approval and disconnect the app. To disconnect everyone’s apps, a site administrator can open **Setup > Reset all app connections** and choose **Review reset**. Nothing changes until you confirm. Resetting doesn’t undo changes apps made.
 
 App connections stay off after the reset. If you suspect a breach, secure the WordPress site first. When you’re ready, click **Set up application connections** in **Setup**. Users can then reconnect and approve their apps again.
 

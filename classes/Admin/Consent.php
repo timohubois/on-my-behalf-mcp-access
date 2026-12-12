@@ -9,6 +9,7 @@ namespace OnMyBehalf\Admin;
 use OnMyBehalf\Utils\AbilityAccess;
 use OnMyBehalf\Utils\UserAccess;
 use OnMyBehalf\OAuth\Approvals;
+use OnMyBehalf\OAuth\Client;
 use OnMyBehalf\OAuth\Runtime;
 use OnMyBehalf\OAuth\Server;
 use OnMyBehalf\OAuth\Store;
@@ -259,7 +260,9 @@ final class Consent
         try {
             $params = Server::validateAuthorizationParameters(self::pendingConsent($store, $repository, $tx)['params']);
             $auth = $server->validateAuthorizationRequest(Server::request(query: $params));
-            $applicationName = $auth->getClient()->getName();
+            $client = $auth->getClient();
+            $applicationName = $client->getName();
+            $canRefresh = $client instanceof Client && $client->supportsGrantType('refresh_token');
             $abilities = array_intersect_key(
                 AbilityAccess::catalog(),
                 array_fill_keys(AbilityAccess::allowedAbilities(get_current_user_id()), true),
@@ -268,7 +271,7 @@ final class Consent
         } catch (Throwable) {
             self::failure();
         }
-        return [$tx, $applicationName, $params['redirect_uri'], $abilities];
+        return [$tx, $applicationName, $params['redirect_uri'], $abilities, $canRefresh];
     }
 
     /** Only runtime/storage/credential construction failures indicate blocked website setup. */
@@ -347,6 +350,7 @@ final class Consent
         string $applicationName,
         string $redirect,
         array $abilities,
+        bool $canRefresh = false,
     ): void {
         $user = wp_get_current_user();
         echo '<div class="wrap on-my-behalf-admin on-my-behalf-consent"><h1>' .
@@ -397,11 +401,11 @@ final class Consent
             ' <code>' .
             esc_html($redirect) .
             '</code></p>';
-        echo '<p class="description">' .
-            esc_html__('Your approval stays until you revoke it.', 'on-my-behalf-mcp-access') . ' ' .
-            esc_html__('The application can renew access automatically.', 'on-my-behalf-mcp-access') . ' ' .
-            esc_html__('After 30 days without renewal, reconnect from the application.', 'on-my-behalf-mcp-access') .
-            '</p></details>';
+        $renewal = $canRefresh
+            ? __('The application can renew access automatically.', 'on-my-behalf-mcp-access') . ' ' .
+                __('After 30 days without renewal, reconnect from the application.', 'on-my-behalf-mcp-access')
+            : __('This application must reconnect after its access token expires.', 'on-my-behalf-mcp-access');
+        echo '<p class="description">' . esc_html($renewal) . '</p></details>';
         $url = Server::authorizationUrl();
         $nonce = wp_create_nonce('on_my_behalf_consent_' . $tx);
         echo '<form class="form-wrap" id="on-my-behalf-consent-form" method="post" action="' . esc_url($url) . '">';
@@ -452,6 +456,21 @@ final class Consent
         echo '<p class="description" id="on-my-behalf-approval-name-description">' .
             esc_html__('Leave blank to use the application’s name.', 'on-my-behalf-mcp-access') .
             '</p></div>';
+        echo '<p id="on-my-behalf-consent-access-warning">' .
+            esc_html__(
+                'The application can connect to this site and act as you later without asking again.',
+                'on-my-behalf-mcp-access',
+            ) . ' ' . esc_html__(
+                'It can do this even when you’re signed out of WordPress.',
+                'on-my-behalf-mcp-access',
+            ) . ' ' . esc_html__(
+                'Approved abilities may let the application receive private data or change content.',
+                'on-my-behalf-mcp-access',
+            ) . ' ' . esc_html__(
+                'They can include administrative tasks, such as the ability to change site settings.',
+                'on-my-behalf-mcp-access',
+            ) . ' ' . esc_html__('Only approve applications you trust.', 'on-my-behalf-mcp-access') .
+            '</p>';
         echo '<noscript><p class="description">' .
             esc_html__(
                 'If you leave all abilities unchecked, the application will have no abilities.',
@@ -465,7 +484,7 @@ final class Consent
             ) .
             '</p>';
         echo '<p class="on-my-behalf-toolbar"><button type="submit" class="button button-primary" ' .
-            'name="decision" value="approve">' .
+            'aria-describedby="on-my-behalf-consent-access-warning" name="decision" value="approve">' .
             esc_html__('Approve selected abilities', 'on-my-behalf-mcp-access') .
             '</button>';
         echo '<button type="button" class="button button-primary" hidden data-on-my-behalf-review-button>' .

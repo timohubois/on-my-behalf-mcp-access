@@ -165,6 +165,11 @@ foreach ($rowButtons as $button) {
     );
 }
 $assert(
+    str_contains($ax->document->textContent, 'lets the application use it as you')
+        && str_contains($ax->document->textContent, 'including to site settings'),
+    'Manage access explains what expanding an existing approval can delegate.',
+);
+$assert(
     !str_contains($actions, 'on-my-behalf/get-post-lock') && !str_contains($actions, 'mcp-adapter/'),
     'Private and infrastructure abilities never become selectable.',
 );

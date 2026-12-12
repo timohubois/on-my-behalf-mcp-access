@@ -330,7 +330,7 @@ final class McpAccess
             ]);
         }
         if ($this->accessRevoked) {
-            wp_admin_notice(esc_html__('Application access revoked.', 'on-my-behalf-mcp-access'), [
+            wp_admin_notice(esc_html__('Selected approvals revoked.', 'on-my-behalf-mcp-access'), [
                 'id' => 'on-my-behalf-approval-revoked',
                 'type' => 'success',
                 'dismissible' => true,
@@ -537,6 +537,15 @@ final class McpAccess
             )
             : __('You can still use Disallow to remove saved access.', 'on-my-behalf-mcp-access');
         echo '<p>' . esc_html($guidance) . '</p>';
+        if ($this->canAllow) {
+            echo '<p>' . esc_html__(
+                'Allowing another ability lets the application use it as you, even while you’re signed out.',
+                'on-my-behalf-mcp-access',
+            ) . ' ' . esc_html__(
+                'It may receive private data or make changes, including to site settings, depending on the ability.',
+                'on-my-behalf-mcp-access',
+            ) . '</p>';
+        }
         if (array_diff($this->grant['abilities'], array_keys(AbilityAccess::catalog())) !== []) {
             wp_admin_notice(
                 esc_html__(
@@ -544,7 +553,10 @@ final class McpAccess
                     'on-my-behalf-mcp-access',
                 ) . ' ' .
                 esc_html__(
-                    'They cannot be used; changing another ability does not silently remove them from this approval.',
+                    'They cannot be used now but may be allowed again if the provider offers them under the same ID.',
+                    'on-my-behalf-mcp-access',
+                ) . ' ' . esc_html__(
+                    'Revoke this approval to remove those saved choices.',
                     'on-my-behalf-mcp-access',
                 ),
                 ['type' => 'warning'],

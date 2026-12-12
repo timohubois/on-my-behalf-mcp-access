@@ -245,8 +245,10 @@ foreach ([false, true] as $administrator) {
             $identity = $help['on-my-behalf-approved-applications']['content'];
             $assert(
                 str_contains($identity, 'If names match')
-                    && str_contains($identity, 'does not prove who made the application'),
-                'Help distinguishes callback context from verified application identity.',
+                    && str_contains($identity, 'does not prove who made the application')
+                    && str_contains($identity, 'Other approvals for the same app stay in place')
+                    && str_contains($identity, 'To replace a revoked approval'),
+                'Help distinguishes callback context from verified identity and describes revocation per approval.',
             );
         }
     }

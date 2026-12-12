@@ -448,7 +448,7 @@ $assert(
         && count(SelfServiceAdminDB::$optionReads) === $beforeOptionReads + 6
         && !str_contains($ordinary, 'Ready for connections.')
         && str_contains($ordinary, 'suspect unauthorized app access')
-        && str_contains($ordinary, 'To disconnect just one, use Revoke on the Applications tab.')
+        && str_contains($ordinary, 'To withdraw specific approvals, use Revoke on the Applications tab.')
         && $x->query('//form/input[@name="operation" and @value="reset"]')->length === 0,
     'A healthy Setup offers only the connection card and a collapsed reset review; GET never opens the review.',
 );

@@ -16,7 +16,9 @@ Native plugin activation prepares and verifies OAuth. Only activation or explici
 4. Review the unverified app name, your account and where WordPress will return you. The full return address is under **Connection details**. Select only the abilities the app needs. The screen offers abilities whose declared WordPress capabilities your account has; all start unchecked. WordPress still checks access to the actual content when the app acts. You can optionally name this approval in your Applications list.
 5. Approve and return to the application. It completes the S256/code exchange for the exact resource.
 
-Registration alone grants no account access. Do not use the return address as a connection launch URL, paste credentials into chat or consent for another account. A direct browser visit to the MCP address normally returns 401: it is an authenticated connection endpoint, not a web page.
+Registration alone grants no account access. After approval, an app can use its approved abilities remotely as you, without asking again and even while you’re signed out. What it can see or change depends on your choices and current WordPress and provider permissions. This can include private data and administrative actions. Approve only applications you trust.
+
+Do not use the return address as a connection launch URL, paste credentials into chat or consent for another account. A direct browser visit to the MCP address normally returns 401: it is an authenticated connection endpoint, not a web page.
 
 ### Review the request
 
@@ -34,7 +36,8 @@ The provider's read-only labels are hints, not permission rules or promises abou
 - **Abilities** lists MCP-exposed tools, resources and prompts from the available providers. **Mine** shows what your account can approve and is the default when it differs from **All**, the site's full MCP catalog. Search, type and category only affect the list. Prompt retrieval neither runs nor approves suggested tools. Site administrators with `manage_options` can enable **Required capabilities** in **Screen Options**. **None declared** means the provider listed no minimum capabilities here; it may still check permissions when an ability runs.
 - **Manage access** shows abilities your account can allow and any still-listed abilities you already allowed. **Approved** and **Not approved** filter by saved approval. If your account loses a required capability, **Status** shows **Unavailable** and **Approval saved**; you can still **Disallow** the ability. Checkboxes select rows; explicit Allow/Disallow or bulk Apply changes only those exact IDs. Off-page and unselected approvals are unchanged.
 - Catalog links open an approval editor, a filtered Applications list or advisory **Review access for** context. With no available approval they lead to Setup. No navigation link preselects permission checkboxes or grants access.
-- **Revoke** withdraws the approval and its credential authority, without undoing completed edits. Disconnect the client as well.
+- An ability that is no longer offered cannot run. Its saved approval can apply again if the provider offers the same ability ID. Revoke the approval if you want to remove those saved choices.
+- **Revoke** withdraws the selected approval and its credential authority, without undoing completed edits. Other approvals for the same app remain in place. If you no longer trust the app, review and revoke all its approvals, and disconnect it there as well.
 
 Native search/sort/paging, Screen Options, Help and no-JavaScript forms remain available. List preferences are separate for Applications, Abilities and the editor; they are not policy changes. If a save has an uncertain outcome, reload/inspect before another mutation.
 
@@ -105,7 +108,9 @@ For backups and a move of the **same site**, preserve the database and retain it
 
 ### Reset all app connections
 
-To disconnect just one app, use **Revoke** on the **Applications** tab. To disconnect everyone’s apps, a site administrator can open **MCP Access → Setup → Reset all app connections** and choose **Review reset**. Nothing changes until you confirm. Resetting doesn’t undo changes apps made.
+To withdraw specific app approvals, use **Revoke** on the **Applications** tab. To disconnect everyone’s apps, a site administrator can open **MCP Access → Setup → Reset all app connections** and choose **Review reset**. Nothing changes until you confirm. Resetting doesn’t undo changes apps made.
+
+For immediate containment when you cannot complete a reset, deactivate the plugin on the affected site. This stops its managed endpoints and preview links without deleting the approvals. It does not stop independent endpoints provided by other plugins or undo work already performed. If you must reactivate to revoke approvals or reset the OAuth identity, first have your host block external access to the site, or use an isolated maintenance environment on the affected site. Keep client traffic blocked until you have confirmed the intended revocation or reset.
 
 Once reset closes app connections, existing shared draft links are blocked even if the reset is interrupted. App connections stay off after the reset. This only stops access through On My Behalf. If you suspect a breach, secure the WordPress site and affected accounts before turning app connections back on.
 
@@ -130,7 +135,7 @@ If the secrets have already changed, see **MCP application connections** in **To
 
 Native deactivation stops the endpoint and clears the `on_my_behalf_oauth_cleanup` scheduled event. Deactivation and native plugin deletion retain the OAuth table and all three plugin options. A later deliberate activation verifies retained identity before enabling OAuth and attempting to reschedule cleanup. Users can revoke their own supported approvals through Applications.
 
-Cleanup is scheduled on a best-effort basis through WP-Cron. It removes recognized expired authorization codes, access-token records, refresh records and pending consent for the current OAuth identity. Expiry is enforced without waiting for cleanup. Cleanup does not purge approvals, registrations, rate records or records from earlier OAuth identities. A passed connection check in Site Health does not verify that cleanup is scheduled or running.
+Cleanup is scheduled on a best-effort basis through WP-Cron. It removes recognized expired authorization codes, access-token records, refresh records and consent transactions for the current OAuth identity. A separate bounded batch removes expired unused dynamic registrations and rate records belonging to that identity. Expiry is enforced without waiting for cleanup. Cleanup preserves approvals, registrations retained by approval, unrecognized records and records not marked with the current identity. A passed connection check in Site Health does not verify that cleanup is scheduled or running.
 
 A deliberate purge requires a trusted site operator and a maintenance window with no OAuth traffic. Before removal, users can revoke supported approvals and disconnect their clients. Preserve the database and matching configuration if recovery is required.
 

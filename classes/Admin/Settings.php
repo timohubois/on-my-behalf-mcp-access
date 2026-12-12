@@ -221,7 +221,10 @@ final class Settings
                 'on-my-behalf-mcp-access',
             ) . ' ' .
             esc_html__('Resetting disconnects every approved app on this site.', 'on-my-behalf-mcp-access') . ' ' .
-            esc_html__('To disconnect just one, use Revoke on the Applications tab.', 'on-my-behalf-mcp-access') .
+            esc_html__(
+                'To withdraw specific approvals, use Revoke on the Applications tab.',
+                'on-my-behalf-mcp-access',
+            ) .
             '</p>';
         self::maintenanceForm(
             'review_reset',
@@ -638,7 +641,7 @@ final class Settings
                     ) .
                     '</p><p>' .
                     esc_html__(
-                        'Use Revoke to stop an application from using your account.',
+                        'Use Revoke to withdraw a specific approval. Other approvals for the same app stay in place.',
                         'on-my-behalf-mcp-access',
                     ) . ' ' .
                     esc_html__(
@@ -652,7 +655,7 @@ final class Settings
                     esc_html__('Click Apply to review them together.', 'on-my-behalf-mcp-access') . ' ' .
                     esc_html__('This does not undo completed edits.', 'on-my-behalf-mcp-access') . ' ' .
                     esc_html__(
-                        'To use an application again, reconnect and approve it again.',
+                        'To replace a revoked approval, reconnect from the application and approve again.',
                         'on-my-behalf-mcp-access',
                     ) .
                     '</p><p>' .

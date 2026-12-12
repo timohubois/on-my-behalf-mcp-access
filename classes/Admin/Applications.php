@@ -312,14 +312,15 @@ final class Applications
             ) .
             '</p>';
         echo '<p>' .
-            esc_html__(
+            esc_html__('Any other approvals for the same applications stay in place.', 'on-my-behalf-mcp-access') .
+            ' ' . esc_html__(
                 'Work already running may finish. Completed edits are not undone.',
                 'on-my-behalf-mcp-access',
             ) . ' ' .
             esc_html(
                 _n(
-                    'To use the application again, start a new connection from the application.',
-                    'To use the applications again, start a new connection from each application.',
+                    'To replace this approval, reconnect from the application.',
+                    'To replace these approvals, reconnect from each application.',
                     $count,
                     'on-my-behalf-mcp-access',
                 ),
