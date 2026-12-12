@@ -193,14 +193,10 @@ final class RestorePostRevision
 
         try {
             $result = PostWrites::run($restore, get_post_type($input['post_id']));
-        } catch (Throwable $error) {
+        } catch (Throwable) {
             $result = new WP_Error(
                 'on_my_behalf_restore_error',
-                sprintf(
-                    /* translators: %s: Native exception message. */
-                    __('Revision restore failed: %s', 'on-my-behalf-mcp-access'),
-                    $error->getMessage(),
-                ),
+                __('Revision restore failed.', 'on-my-behalf-mcp-access'),
                 ['status' => 500],
             );
         }

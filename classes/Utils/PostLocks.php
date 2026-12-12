@@ -80,14 +80,13 @@ final class PostLocks
                 );
             }
             return ['post_id' => $post_id, 'lock' => $lock];
-        } catch (Throwable $error) {
+        } catch (Throwable) {
             return new WP_Error(
                 'on_my_behalf_lock_error',
                 sprintf(
-                    /* translators: 1: Post ID, 2: Native exception message. */
-                    __('The lock for post %1$d may already be persisted: %2$s.', 'on-my-behalf-mcp-access'),
+                    /* translators: %d: Post ID. */
+                    __('The lock for post %d may already be persisted.', 'on-my-behalf-mcp-access'),
                     $post_id,
-                    $error->getMessage(),
                 ) . ' ' . __(
                     'Inspect state; do not automatically retry. No rollback was attempted.',
                     'on-my-behalf-mcp-access',

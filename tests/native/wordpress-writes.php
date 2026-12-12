@@ -421,8 +421,9 @@ try {
     }
     $data = $uncertain($error, 'on_my_behalf_post_update_error');
     $assert(
-        $id === $data['post_id'] && 'Persisted before throw' === get_post($id)->post_excerpt,
-        'Thrown save hook retains the known target and actual persisted update; no rollback.',
+        $id === $data['post_id'] && 'Persisted before throw' === get_post($id)->post_excerpt
+            && !str_contains($error->get_error_message(), 'Owned after-save failure'),
+        'Thrown save hook exposes the known target and partial-write warning, not private exception details.',
     );
     $call('update-post', ['post_id' => $id, 'post_excerpt' => 'Recovered context']);
     $throw_restore = static function ($restored_id) use ($id): void {

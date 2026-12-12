@@ -372,8 +372,9 @@ try {
         remove_action('rest_after_insert_attachment', $fail);
     }
     $assert(
-        is_wp_error($partial) && $partial->get_error_data()['may_be_partial'],
-        'Failure after insertion is honest.',
+        is_wp_error($partial) && $partial->get_error_data()['may_be_partial']
+            && !str_contains($partial->get_error_message(), 'Owned native hook failure'),
+        'Failure after insertion warns about possible persistence without exposing the exception.',
     );
     $observed = $partial->get_error_data()['observed_attachment_ids'];
     $assert(

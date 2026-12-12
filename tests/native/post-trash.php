@@ -255,8 +255,9 @@ try {
             try {
                 $result = $ability->execute(['post_id' => $target]);
                 $assert(
-                    is_wp_error($result) && !empty($result->get_error_data()['may_be_partial']),
-                    'Hook exception does not fabricate success.',
+                    is_wp_error($result) && !empty($result->get_error_data()['may_be_partial'])
+                        && !str_contains($result->get_error_message(), 'Synthetic hook exception'),
+                    'Hook exception reports possible persistence without exposing private detail.',
                 );
                 $assert(
                     ($prepare ? 'draft' : 'trash') === get_post_status($target),

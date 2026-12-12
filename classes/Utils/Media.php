@@ -141,14 +141,10 @@ final class Media
         };
         try {
             $result = PostWrites::run($run, 'attachment');
-        } catch (Throwable $error) {
+        } catch (Throwable) {
             $result = new WP_Error(
                 'on_my_behalf_media_exception',
-                sprintf(
-                    /* translators: %s: Native exception message. */
-                    __('Attachment operation failed: %s', 'on-my-behalf-mcp-access'),
-                    $error->getMessage(),
-                ),
+                __('Attachment operation failed.', 'on-my-behalf-mcp-access'),
             );
         }
         if (!is_wp_error($result) || !$entered) {

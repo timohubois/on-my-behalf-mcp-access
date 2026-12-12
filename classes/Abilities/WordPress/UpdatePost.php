@@ -188,14 +188,10 @@ final class UpdatePost
                 }
                 return $result;
             }, get_post_type($id));
-        } catch (Throwable $error) {
+        } catch (Throwable) {
             $result = new WP_Error(
                 'on_my_behalf_post_update_error',
-                sprintf(
-                    /* translators: %s: Native exception message. */
-                    __('Content update failed: %s', 'on-my-behalf-mcp-access'),
-                    $error->getMessage(),
-                ),
+                __('Content update failed.', 'on-my-behalf-mcp-access'),
                 ['status' => 500],
             );
         }

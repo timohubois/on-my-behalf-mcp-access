@@ -195,14 +195,10 @@ final class CreatePost
                 }
                 return $result;
             }, $input['post_type']);
-        } catch (Throwable $error) {
+        } catch (Throwable) {
             $result = new WP_Error(
                 'on_my_behalf_post_create_error',
-                sprintf(
-                    /* translators: %s: Native exception message. */
-                    __('Content creation failed: %s', 'on-my-behalf-mcp-access'),
-                    $error->getMessage(),
-                ),
+                __('Content creation failed.', 'on-my-behalf-mcp-access'),
                 ['status' => 500],
             );
         }
