@@ -65,7 +65,7 @@ final class CreatePreviewLink
             'permission_callback' => [PreviewLinks::class, 'canManage'],
             'execute_callback' => [PreviewLinks::class, 'create'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => false],
             ],
         ]);

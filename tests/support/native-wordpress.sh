@@ -55,7 +55,7 @@ if ! mariadb-admin --no-defaults --socket="$socket" -u root ping >/dev/null 2>&1
 fi
 
 # Public fixture packages, independent of anyone's installed plugins or checkout.
-for artifact in mcp-adapter.0.7.2 secure-custom-fields.6.9.10 acf-hide-layout.1.2.1 wordpress-seo.29.0; do
+for artifact in ai.1.6.0 mcp-adapter.0.7.2 secure-custom-fields.6.9.10 acf-hide-layout.1.2.1 wordpress-seo.29.0; do
   curl --fail --silent --show-error --location --retry 2 --max-time 60 \
     "https://downloads.wordpress.org/plugin/$artifact.zip" -o "$owned/$artifact.zip"
 done
@@ -93,6 +93,12 @@ install_site() {
   wp_site theme activate twentytwentyfive --quiet
   unzip -q "$owned/mcp-adapter.0.7.2.zip" -d "$site/wp-content/plugins"
   wp_site plugin activate mcp-adapter on-my-behalf-mcp-access --quiet
+  if [[ $name == block ]]; then
+    ON_MY_BEHALF_EXPECT_DEFAULTS=1 check wordpress-ai
+  fi
+  unzip -q "$owned/ai.1.6.0.zip" -d "$site/wp-content/plugins"
+  wp_site plugin activate ai --quiet
+  wp_site option update wpai_feature_mcp-adapter_enabled 1 --quiet
   editor_password=$(php -r 'echo bin2hex(random_bytes(24));')
   wp_site user create fixtureeditor editor@example.test --role=editor --user_pass="$editor_password" \
     --porcelain >/dev/null
@@ -104,8 +110,8 @@ install_site() {
   wp_site option update show_on_front page --quiet
   wp_site option update page_on_front "$home" --quiet
   wp_site option update blog_public 0 --quiet
-  printf 'WordPress %s / MCP Adapter %s (%s)\n' "$(wp_site core version)" \
-    "$(wp_site plugin get mcp-adapter --field=version)" "$name"
+  printf 'WordPress %s / AI %s / MCP Adapter %s (%s)\n' "$(wp_site core version)" \
+    "$(wp_site plugin get ai --field=version)" "$(wp_site plugin get mcp-adapter --field=version)" "$name"
 }
 
 check() {
@@ -119,6 +125,7 @@ check() {
 }
 
 install_site block
+check wordpress-ai
 php -r '$image = imagecreatetruecolor(4, 4); imagepng($image, $argv[1]);' "$owned/fixture-image.png"
 for title in 'Fixture Image One' 'Fixture Image Two'; do
   wp_site --user=fixtureadmin media import "$owned/fixture-image.png" --title="$title" --porcelain >/dev/null
@@ -137,6 +144,18 @@ collation=$(mariadb --no-defaults --socket="$socket" -u root --batch --skip-colu
 printf 'Fresh OAuth table uses the configured WordPress collation: %s\n' "$collation"
 check admin-access
 
+# An early read captures provider defaults before WordPress AI installs its exposure filter.
+mkdir "$site/wp-content/mu-plugins"
+early="$site/wp-content/mu-plugins/early-registry.php"
+printf '%s\n' '<?php' "add_action('init', 'wp_get_abilities', 10, 0);" > "$early"
+ON_MY_BEHALF_EXPECT_DEFAULTS=1 check wordpress-ai
+rm -- "$early"
+wp_site option update wpai_feature_mcp-adapter_enabled 0 --quiet
+ON_MY_BEHALF_EXPECT_DEFAULTS=1 check wordpress-ai
+wp_site option update wpai_feature_mcp-adapter_enabled 1 --quiet
+wp_site plugin deactivate ai --quiet
+ON_MY_BEHALF_EXPECT_DEFAULTS=1 check wordpress-ai
+
 install_site fields
 unzip -q "$owned/secure-custom-fields.6.9.10.zip" -d "$site/wp-content/plugins"
 unzip -q "$owned/acf-hide-layout.1.2.1.zip" -d "$site/wp-content/plugins"
@@ -151,7 +170,7 @@ wp_site eval '
     WP_CLI::success("Secure Custom Fields " . acf_get_setting("version") . " and ACF Hide Layout are active.");
 '
 wp_site --user=fixtureadmin media import "$owned/fixture-image.png" --title='Fixture Field Image' --porcelain >/dev/null
-for test in dependencies integration editor-value-context wordpress-writes; do
+for test in wordpress-ai dependencies integration editor-value-context wordpress-writes; do
   check "$test"
 done
 
@@ -232,7 +251,7 @@ wp_site eval '
     }
     WP_CLI::success("Flynt " . wp_get_theme()->get("Version") . " is active.");
 '
-for test in dependencies agent-interface wordpress-writes; do
+for test in wordpress-ai dependencies agent-interface wordpress-writes; do
   check "$test"
 done
 check_approved no

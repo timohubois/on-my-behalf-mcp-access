@@ -7,6 +7,7 @@ On My Behalf – MCP Access manages application access and contributes native Wo
 | Responsibility | Owner |
 | --- | --- |
 | Accounts, login, capabilities, object permissions, records and native history | WordPress and the originating providers |
+| MCP exposure | MCP Adapter resolves native ability metadata set by providers and optional integrations |
 | MCP transport, sessions, discovery, protocol and dispatch | Official WordPress MCP Adapter |
 | OAuth protocol foundation | Bundled League OAuth2 Server |
 | Exact-resource application approvals, native integration and serialized OAuth storage | On My Behalf – MCP Access |
@@ -30,7 +31,7 @@ File names match classes and namespaces. Helpers do not call back into registrat
 
 ## Application access
 
-OAuth HTTP access is **provider MCP exposure ∩ native WordPress and provider permissions ∩ valid exact-resource application approval**. The provider's registered permission callback and input/object conditions remain final.
+OAuth HTTP access is **effective MCP exposure ∩ native WordPress and provider permissions ∩ valid exact-resource application approval**. The provider's registered permission callback and input/object conditions remain final.
 
 - New consent writes `policy='self-service'`, `expires=0`; exact action IDs are stored server-side.
 - An empty choice grants no actions. Newly offered actions receive no automatic approval; unavailable/private actions cannot execute even if retained in old selections.
@@ -41,6 +42,8 @@ OAuth HTTP access is **provider MCP exposure ∩ native WordPress and provider p
 On My Behalf – MCP Access HTTP requires a verified current OAuth bearer; native cookies and Application Passwords cannot substitute. Native administration/login/consent and development CLI identities remain separate, not alternate OAuth backends. Per-application restrictions do not redefine ordinary WordPress editing authority. Other REST identities and Adapter servers remain independent.
 
 The bearer does not set WordPress’s global login identity during request routing. The managed transport verifies the actual HTTP request after WordPress matches the registered callbacks. It checks the live approval before both permission and execution and restores the prior WordPress user on exit. Nested REST dispatch does not inherit the delegated user. If WordPress cannot signal completion of a nested dispatch, the outer callback stays anonymous until its scope exits.
+
+Bundled tools, prompts and resources register with `meta.mcp.public = false`. WordPress AI’s optional MCP Access experiment can change exposure at registration. If its overrides no longer apply, the Adapter can see provider defaults again. On My Behalf does not track the source of exposure or store a second site policy. Hiding an ability does not erase its ID from saved approvals. Signed previews require the preview ability to remain in the managed catalog.
 
 `Utils/AbilityAccess` reads the native registry and applies the Adapter's MCP exposure resolver to abilities from Core, this plugin, and other providers. It preserves the original `WP_Ability` objects and exact IDs. Adapter infrastructure follows separate approval rules; this plugin's theme-wide Flynt component registry is not offered on the managed endpoint. Consent and access changes offer eligible IDs; discovery, details and execution are restricted to the same current catalog and exact approval. An ability that becomes privately exposed or unavailable cannot run merely because its ID was saved.
 

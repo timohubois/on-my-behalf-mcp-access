@@ -10,7 +10,10 @@ use OnMyBehalf\OAuth\Store;
 use OnMyBehalf\OAuth\UserRevocations;
 use OnMyBehalf\Utils\PreviewLinks;
 
+use function OnMyBehalf\Tests\aiSettings;
+
 $ownedRoot = require __DIR__ . '/../support/native-fixture.php';
+require_once __DIR__ . '/../support/native-ai-settings.php';
 if (!defined('WP_CLI') || !WP_CLI || !current_user_can('manage_options')) {
     throw new RuntimeException('Owned development fixture and administrator required.');
 }
@@ -634,6 +637,33 @@ try {
         'Issuing and opening persisted no draft, metadata, approval, credential or plugin option changes.',
     );
 
+    aiSettings([PreviewLinks::ABILITY => false]);
+    try {
+        $denied($fetch($link['preview_url']));
+        $assert($issue(['post_id' => $id]) === null, 'Hiding preview in WordPress AI blocks new links.');
+        $assert($store->get('grant', $grant_id) === $grant, 'Site exposure changes leave approval intact.');
+    } finally {
+        aiSettings([PreviewLinks::ABILITY => true]);
+    }
+    $assert(
+        200 === wp_remote_retrieve_response_code($fetch($link['preview_url']))
+            && $issue(['post_id' => $id]) !== null,
+        'Re-enabling preview restores the issued link and issuance on the same live approval.',
+    );
+
+    $experiment = 'wpai_feature_mcp-adapter_enabled';
+    $enabled = get_option($experiment);
+    $assert($enabled && update_option($experiment, '0'), 'Disable the WordPress AI MCP Access experiment.');
+    try {
+        $denied($fetch($link['preview_url']));
+    } finally {
+        $assert(update_option($experiment, $enabled), 'Restore the MCP Access experiment.');
+    }
+    $assert(
+        200 === wp_remote_retrieve_response_code($fetch($link['preview_url'])),
+        'Restoring the experiment allows the same unexpired preview again.',
+    );
+
     $role_edited = true;
     $approver->set_role('author');
     $assert(
@@ -806,7 +836,13 @@ try {
         200 === wp_remote_retrieve_response_code($fetch($term_link['preview_url'])),
         'The approval still works for a different owned saved draft.',
     );
-    UserRevocations::revoke($approver->ID, 'one', $grant_id);
+    aiSettings([PreviewLinks::ABILITY => false]);
+    try {
+        UserRevocations::revoke($approver->ID, 'one', $grant_id);
+    } finally {
+        aiSettings([PreviewLinks::ABILITY => true]);
+    }
+    // Restoring site exposure cannot reactivate links from a revoked approval.
     $denied($fetch($term_link['preview_url']));
     $denied($fetch($type_link['preview_url']));
 } finally {

@@ -85,7 +85,7 @@ final class Prompt
             'permission_callback' => [ContentGuide::class, 'canRead'],
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'prompt'],
+                'mcp' => ['public' => false, 'type' => 'prompt'],
                 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true],
             ],
         ]);

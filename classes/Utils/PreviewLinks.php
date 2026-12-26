@@ -64,7 +64,8 @@ final class PreviewLinks
     {
         return Grant::isLive($grant)
             && $grant['resource'] === Server::resource()
-            && in_array(self::ABILITY, $grant['abilities'], true);
+            && in_array(self::ABILITY, $grant['abilities'], true)
+            && isset(AbilityAccess::catalog()[self::ABILITY]);
     }
 
     private static function signature(int $id, string $approval, int $expires): ?string

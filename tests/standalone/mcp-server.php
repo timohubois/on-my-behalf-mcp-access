@@ -12,30 +12,14 @@ require_once __DIR__ . '/../support/fixture-json.php';
 use OnMyBehalf\Features\AccessManagement;
 use OnMyBehalf\Features\McpServer;
 use OnMyBehalf\OAuth\Runtime;
+use OnMyBehalf\Tests\AdapterExposure;
 use OnMyBehalf\Tests\StandaloneUser;
 use OnMyBehalf\Utils\AbilityAccess;
 use OnMyBehalf\Utils\PreviewLinks;
 
 use function OnMyBehalf\Tests\standaloneAbility;
 
-/** Deliberate Adapter exposure double, not native exposure implementation. */
-final class AdapterExposure
-{
-    // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Match the MCP Adapter API exercised by this double.
-    public static function is_public(WP_Ability $ability): bool
-    {
-        $meta = $ability->get_meta();
-        $mcp = $meta['mcp'] ?? [];
-        if (!is_array($mcp)) {
-            return false;
-        }
-        if (isset($mcp['public'])) {
-            return (bool) $mcp['public'];
-        }
-        return ($meta['public'] ?? false) === true;
-    }
-}
-class_alias(AdapterExposure::class, 'WP\\MCP\\Abilities\\McpAbilityExposure');
+require_once __DIR__ . '/../support/standalone-exposure.php';
 
 /** Inject a registration failure and control which server IDs the STDIO selector sees. */
 class AdapterProbe

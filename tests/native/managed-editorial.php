@@ -8,7 +8,10 @@ use OnMyBehalf\OAuth\Server;
 use OnMyBehalf\OAuth\Store;
 use OnMyBehalf\Utils\PreviewLinks;
 
+use function OnMyBehalf\Tests\aiSettings;
+
 require __DIR__ . '/../support/native-fixture.php';
+require_once __DIR__ . '/../support/native-ai-settings.php';
 require_once __DIR__ . '/../support/assertions.php';
 $count = 0;
 $assert = \OnMyBehalf\Tests\assertions($count);
@@ -135,6 +138,37 @@ try {
     $stored['abilities'][] = $core;
     $store->transaction(static fn() => $store->put('grant', $grant_id, $stored, $stored['expires']));
     $assert(in_array('core-settings-get', $listed(), true), 'Explicit approval lists the native Core tool.');
+    aiSettings([$core => false]);
+    try {
+        $assert(
+            !in_array('core-settings-get', $listed(), true)
+                && $blocked($call('core-settings-get', $settingsArgs))
+                && $blocked($call('mcp-adapter-execute-ability', $generic))
+                && $store->get('grant', $grant_id) === $stored,
+            'Hiding a public Core tool removes it from the live session and both execution paths, not the grant.',
+        );
+        // The next HTTP request sees provider defaults again, not the saved overrides.
+        $experiment = 'wpai_feature_mcp-adapter_enabled';
+        $enabled = get_option($experiment);
+        $assert($enabled && update_option($experiment, '0'), 'Disable the optional exposure experiment.');
+        try {
+            $defaults = $listed();
+            $assert(
+                in_array('core-settings-get', $defaults, true)
+                    && !in_array('on-my-behalf-update-post', $defaults, true)
+                    && !$blocked($call('core-settings-get', $settingsArgs))
+                    && !$blocked($call('mcp-adapter-execute-ability', $generic))
+                    && $store->get('grant', $grant_id) === $stored,
+                'Provider defaults restore only the public tool on this approval, without reconnecting.',
+            );
+        } finally {
+            $assert(update_option($experiment, $enabled), 'Restore the exposure experiment.');
+        }
+        $assert(!in_array('core-settings-get', $listed(), true), 'The saved hide applies again when enabled.');
+    } finally {
+        aiSettings([$core => null]); // Restore the provider default, not an explicit allow.
+    }
+    $assert(in_array('core-settings-get', $listed(), true), 'Restoring exposure lists the same approved tool.');
     $direct = $call('core-settings-get', $settingsArgs);
     $viaHelper = $call('mcp-adapter-execute-ability', $generic);
     $assert(

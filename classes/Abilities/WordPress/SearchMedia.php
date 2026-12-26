@@ -78,7 +78,7 @@ final class SearchMedia
             'permission_callback' => [self::class, 'canExecute'],
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true],
             ],
         ]);

@@ -62,7 +62,8 @@ $assert(
 $state = $baseline;
 [, , $populated] = $render();
 $assert(
-    $populated->query('//section[@class="card on-my-behalf-connection-card"]/h2[.="Connect an application"]')
+    $populated->query('//a[contains(@href,"ai-mcp-access")]')->length === 0
+        && $populated->query('//section[@class="card on-my-behalf-connection-card"]/h2[.="Connect an application"]')
         ->length === 1 && ($state['catalog_reads'] ?? 0) === 1,
     'Setup initializes the managed server before showing the connection card, even with saved approvals.',
 );
@@ -435,6 +436,11 @@ $assert(
 $url = Settings::url();
 $beforeOptionReads = count(SelfServiceAdminDB::$optionReads);
 [, $ordinary, $x] = $render($form('review_reset'));
+$assert(
+    !str_contains($ordinary, 'ai-mcp-access') && str_contains($ordinary, 'optional MCP Access experiment')
+        && str_contains($ordinary, 'Copy setup instructions'),
+    'Setup offers a connection without linking to a missing WordPress AI screen.',
+);
 $reviewForm = $x->query('//section[@class="card on-my-behalf-connection-card"]/following-sibling::details' .
     '[summary[.="Reset all app connections"] and not(@open)]' .
     '/form[@method="post"][input[@name="operation" and @value="review_reset"]]')->item(0);

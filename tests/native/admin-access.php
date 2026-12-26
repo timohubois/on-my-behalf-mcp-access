@@ -110,6 +110,7 @@ $respond = static function (callable $call): array {
 // Core normally supplies these top-level parent hook names before admin_menu in a browser request.
 $GLOBALS['admin_page_hooks']['users.php'] = 'users';
 $GLOBALS['admin_page_hooks']['profile.php'] = 'profile';
+$GLOBALS['admin_page_hooks']['tools.php'] = 'tools';
 $prototype = new McpAccess();
 remove_action('admin_menu', [$prototype, 'menu']);
 remove_action('admin_enqueue_scripts', [$prototype, 'assets']);
@@ -246,6 +247,11 @@ try {
                 ],
             'The installed Plugins action keeps core links and sends this account to Setup.',
         );
+        $policyUrl = admin_url('tools.php?page=ai-mcp-access');
+        $assert(
+            $setup->query('//a[@href="' . $policyUrl . '"]')->length === ($user === $admin ? 1 : 0),
+            'Only administrators get the Setup link to the official site-wide policy screen.',
+        );
         $tabs = '//a[contains(@class,"nav-tab")]';
         $assert(
             $setup->query($tabs)->length === 3 && $setup->query($tabs . '[@aria-current="page"]')->length === 1
@@ -284,6 +290,15 @@ try {
             );
         }
         if ($user === $admin) {
+            $tools = array_filter(
+                $GLOBALS['submenu']['tools.php'],
+                static fn(array $entry): bool => $entry[0] === 'MCP Access'
+                    || str_starts_with($entry[2], 'on-my-behalf'),
+            );
+            $assert(
+                array_column($tools, 2) === ['ai-mcp-access'] && has_action('tools_page_ai-mcp-access'),
+                'WordPress AI alone registers the site-wide MCP Access screen under Tools.',
+            );
             $checkHealth = $siteTests['direct'][$healthKey]['test'];
             $health = $checkHealth();
             $assert($health['status'] === 'good' && $health['actions'] === '', 'Site Health reports a ready fixture.');

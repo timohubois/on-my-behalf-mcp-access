@@ -31,6 +31,8 @@ require ABSPATH . 'wp-includes/class-wp-error.php';
 require ABSPATH . 'wp-includes/class-wp-post.php';
 require ABSPATH . 'wp-includes/class-wp.php';
 require_once __DIR__ . '/../support/standalone-user.php';
+require_once __DIR__ . '/../support/standalone-ability.php';
+require_once __DIR__ . '/../support/standalone-exposure.php';
 
 use OnMyBehalf\Tests\StandaloneUser;
 require ABSPATH . 'wp-includes/link-template.php';
@@ -43,6 +45,7 @@ foreach (
         'OAuth/Store',
         'Utils/UserAccess',
         'Utils/EditorialContent',
+        'Utils/AbilityAccess',
         'Utils/PreviewLinks',
         'Features/DraftPreviews',
     ] as $file
@@ -112,6 +115,13 @@ final class PreviewDatabase extends wpdb
     }
 }
 class_alias(PreviewDatabase::class, 'OnMyBehalf\\OAuth\\Database');
+
+function wp_get_abilities(array $args = []): array
+{
+    return [OnMyBehalf\Tests\standaloneAbility(PreviewLinks::ABILITY, [
+        'meta' => ['mcp' => ['public' => $GLOBALS['fixture_exposed']]],
+    ])];
+}
 
 final class PreviewRequest
 {
@@ -280,6 +290,7 @@ $fixture_post = new WP_Post((object) [
 $fixture_post_reads = 0;
 $fixture_reads = $fixture_sql = [];
 $fixture_closed = 0;
+$fixture_exposed = true;
 $fixture_http = false;
 $fixture_multisite = false;
 $fixture_viewer = 7;
@@ -388,6 +399,9 @@ $assert(
         && $before_issue === $fixture_rows,
     'Opening executes only scoped reads and closes its transport, with no writes.',
 );
+$fixture_exposed = false;
+$assert($open() === null, 'Hiding the preview ability also closes an existing signed link.');
+$fixture_exposed = true;
 $fixture_viewer = 8;
 $fixture_post->post_content = 'Newly saved draft';
 $assert(

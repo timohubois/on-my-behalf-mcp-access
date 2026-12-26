@@ -71,6 +71,6 @@ php tests/package.php "$stage/$slug"
 printf '%s\n' "$stage/$slug.zip"
 ```
 
-Install that exact ZIP on a clean site with the declared WordPress and MCP Adapter requirements. Run Plugin Check and verify activation, the main workflow in an intended MCP client, and the relevant assets, integrations and localization. A 7.2 prerelease run is preflight, not final-version acceptance.
+Install that exact ZIP on a clean site with WordPress and MCP Adapter. Check provider defaults before enabling the required abilities through an integration such as WordPress AI’s optional **Tools → MCP Access** screen. Run Plugin Check and verify activation, the main workflow in an intended MCP client, and the relevant assets, integrations and localization. A 7.2 prerelease run is preflight, not final-version acceptance.
 
 The first directory submission is manual. After WordPress.org approval, deploy through GitHub Actions using the checked staging directory as `BUILD_DIR` for the same [10up Plugin Deploy action](https://github.com/10up/action-wordpress-plugin-deploy) used by the other plugins. The release tag, plugin version, and `readme.txt` stable tag must match. Commit Checks do not publish anything.

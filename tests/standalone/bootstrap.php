@@ -330,8 +330,8 @@ foreach ($cases as $id => $name) {
     );
     $assert(
         $record['category'] === 'on-my-behalf-wordpress'
-            && $record['meta']['mcp'] === ['public' => true, 'type' => 'tool'],
-        'Human wording does not introduce another category, exposure policy or tool identity.',
+            && $record['meta']['mcp'] === ['public' => false, 'type' => 'tool'],
+        'The tool keeps its native category and starts hidden from MCP.',
     );
     $assert(
         isset(

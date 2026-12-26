@@ -15,8 +15,10 @@ The built-in content, media and revision abilities work without ACF or Flynt. Op
 ## Installation
 
 1. Place a source checkout in `wp-content/plugins/on-my-behalf-mcp-access/` and run `composer install && composer build:oauth` from that directory.
-2. Activate the MCP Adapter and **On My Behalf – MCP Access** under **Plugins**.
-3. Open **Users / Profile → MCP Access** to connect and approve an application.
+2. Activate MCP Adapter and **On My Behalf – MCP Access**.
+3. Copy the managed server address from **Users / Profile → MCP Access → Setup**. Connect your application and approve only what it needs.
+
+Bundled abilities are off by default for MCP. To expose them, you can use the optional [WordPress AI](https://wordpress.org/plugins/ai/) **MCP Access** experiment or another integration that sets native MCP exposure. [Review what happens when exposure changes](docs/usage.md#website-setup).
 
 Installable packages already include the scoped libraries. A checkout or GitHub's automatic source ZIP requires a build. Use [PHP 8.3 to build from source](docs/development.md#setup-from-a-fresh-checkout); the current Composer lock cannot be installed on PHP 8.6.
 

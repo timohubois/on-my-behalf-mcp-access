@@ -44,7 +44,7 @@ final class ContentGuide
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
                 'mcp' => [
-                    'public' => true,
+                    'public' => false,
                     'type' => 'resource',
                     'uri' => 'on-my-behalf://flynt/guides/content-model',
                     'mimeType' => 'text/markdown',

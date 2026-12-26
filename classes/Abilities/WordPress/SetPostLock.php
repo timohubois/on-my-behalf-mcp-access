@@ -52,7 +52,7 @@ final class SetPostLock
             'permission_callback' => [PostLocks::class, 'canEditPost'],
             'execute_callback' => [PostLocks::class, 'acquire'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false],
             ],
         ]);

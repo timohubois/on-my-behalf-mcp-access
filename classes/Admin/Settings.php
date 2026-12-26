@@ -155,6 +155,25 @@ final class Settings
         } else {
             self::unavailableConnection($issue, $eligible, $initialization);
         }
+        if ($canMaintain && $ready) {
+            $accessUrl = menu_page_url('ai-mcp-access', false);
+            echo '<p>' . esc_html__('Bundled abilities are off by default for MCP.', 'on-my-behalf-mcp-access') . ' ';
+            if ($accessUrl !== '') {
+                echo '<a href="' . esc_url($accessUrl) . '">' .
+                    esc_html__('Choose site-wide abilities in Tools → MCP Access', 'on-my-behalf-mcp-access') .
+                    '</a>. ' .
+                    esc_html__(
+                        'For app approvals, use the address above.',
+                        'on-my-behalf-mcp-access',
+                    );
+            } else {
+                esc_html_e(
+                    'You can enable them with the optional MCP Access experiment in WordPress AI.',
+                    'on-my-behalf-mcp-access',
+                );
+            }
+            echo '</p>';
+        }
         if ($canMaintain && ($result === null ? $hasMarker : in_array('reset', $result['actions'], true))) {
             self::resetOption();
         }

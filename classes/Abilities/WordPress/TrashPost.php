@@ -62,7 +62,7 @@ final class TrashPost
             'permission_callback' => [PostWrites::class, 'canDeletePost'],
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => false, 'destructive' => true, 'idempotent' => false],
             ],
         ]);

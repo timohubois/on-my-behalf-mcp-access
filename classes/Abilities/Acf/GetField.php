@@ -96,7 +96,7 @@ final class GetField
             'permission_callback' => [AcfFields::class, 'canEditPost'],
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true],
             ],
         ]);

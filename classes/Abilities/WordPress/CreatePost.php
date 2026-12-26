@@ -93,7 +93,7 @@ final class CreatePost
             'permission_callback' => [self::class, 'canExecute'],
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false],
             ],
         ]);

@@ -473,6 +473,10 @@ function wp_date(string $format, int $time): string
 {
     return gmdate($format, $time);
 }
+function menu_page_url(string $slug, bool $display = true): string
+{
+    return '';
+}
 function admin_url(string $path = ''): string
 {
     return $GLOBALS['admin_state']['url_overrides']['authorization'] ??

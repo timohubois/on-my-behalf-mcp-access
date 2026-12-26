@@ -23,13 +23,13 @@ On My Behalf – MCP Access lets you connect an MCP application to your WordPres
 * Share a preview of a saved draft through your site's theme.
 * Work with ACF fields and Flynt editorial guidance when those integrations are available.
 
-The plugin uses the official MCP Adapter. It is not an AI service or a hosted connector. You bring a compatible MCP application and decide what access to allow.
+On My Behalf uses the official MCP Adapter. It is not an AI service or a hosted connector. You bring a compatible MCP application and decide what access to allow.
 
 == Installation ==
 
 1. Install and activate the [MCP Adapter](https://wordpress.org/plugins/mcp-adapter/) 0.7.2 or later.
 2. Install and activate **On My Behalf – MCP Access** through **Plugins > Add New**, or upload an installable plugin ZIP using **Upload Plugin**.
-3. Open **Users / Profile > MCP Access > Setup**. Use **Copy setup instructions** for your agent, or **Copy address** to add the server in your MCP application's settings.
+3. Open **Users / Profile > MCP Access > Setup**. Use **Copy setup instructions** or **Copy address**.
 4. Start the connection in the application, sign in to WordPress and select the abilities you want to allow. You can change or revoke an approval later under **Applications**.
 
 Use a single-site WordPress installation over HTTPS, with OpenSSL, mbstring, Sodium and InnoDB. The site needs persistent WordPress AUTH_KEY and AUTH_SALT constants, each an independently generated, high-entropy string of at least 32 bytes. If Setup cannot offer a connection, a site administrator can check **Tools > Site Health > Status** for details. A healthy connection check appears under **Passed tests**.
@@ -39,6 +39,14 @@ Use a single-site WordPress installation over HTTPS, with OpenSSL, mbstring, Sod
 = Which applications can connect? =
 
 Use an MCP application that supports OAuth discovery, Dynamic Client Registration (DCR), and authorization code with S256 PKCE. It also needs refresh-token support to stay connected when its initial access token expires. Enter the address in the application, not in a browser. Application names are supplied by the apps, not verified by WordPress.
+
+= Do I need WordPress AI? =
+
+No. On My Behalf uses the abilities the MCP Adapter exposes. The bundled editing tools, prompts and resources are off by default for MCP. To enable them, you can use the optional [WordPress AI](https://wordpress.org/plugins/ai/) experiment in **Settings > AI** and choose abilities under **Tools > MCP Access**. For app approvals, use the address in **Setup**. The Adapter’s separate default server, when enabled, does not enforce On My Behalf approvals.
+
+= What happens if site-wide exposure changes? =
+
+Hiding an ability stops its use while the exposure setting applies. Provider defaults can return if you disable WordPress AI or its experiment, or if another plugin loads abilities before the settings apply. A previously hidden ability can then be used again if the app still has approval and the account has permission. Revoke the approval to prevent that.
 
 = Do I need ACF or Flynt? =
 

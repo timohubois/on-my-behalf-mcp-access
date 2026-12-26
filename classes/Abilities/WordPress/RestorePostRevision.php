@@ -59,7 +59,7 @@ final class RestorePostRevision
             'permission_callback' => [PostWrites::class, 'canEditPost'],
             'execute_callback' => [self::class, 'execute'],
             'meta' => [
-                'mcp' => ['public' => true, 'type' => 'tool'],
+                'mcp' => ['public' => false, 'type' => 'tool'],
                 'annotations' => ['readonly' => false, 'destructive' => true, 'idempotent' => false],
             ],
         ]);
