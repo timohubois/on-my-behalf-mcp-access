@@ -9,9 +9,6 @@ namespace OnMyBehalf\OAuth;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\Entities\Traits;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\CryptKeyInterface;
-use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Configuration;
-use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Rsa\Sha256;
-use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Key\InMemory;
 use DateTimeImmutable;
 
 /** Supported League access-token entity extension: resource audience and separate client identity. */
@@ -22,22 +19,21 @@ final class Token implements AccessTokenEntityInterface
     use Traits\EntityTrait;
     use Traits\TokenEntityTrait;
 
-    private CryptKeyInterface $key;
+    private AccessTokenKey $key;
 
     public function __construct(public readonly string $grantId)
     {
     }
     public function setPrivateKey(CryptKeyInterface $privateKey): void
     {
+        if (!$privateKey instanceof AccessTokenKey) {
+            throw new \InvalidArgumentException('Expected the site access-token key.');
+        }
         $this->key = $privateKey;
     }
     public function toString(): string
     {
-        $config = Configuration::forAsymmetricSigner(
-            new Sha256(),
-            InMemory::plainText($this->key->getKeyContents()),
-            InMemory::plainText('unused'),
-        );
+        $config = $this->key->configuration();
         $now = new DateTimeImmutable();
         return $config
             ->builder()

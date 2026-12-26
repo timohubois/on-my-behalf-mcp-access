@@ -194,33 +194,19 @@ final class Runtime
 
     private static function validate(#[\SensitiveParameter] array $keys): array
     {
-        foreach (['private', 'public', 'encryption'] as $name) {
-            if (
-                !isset($keys[$name])
-                || !is_string($keys[$name])
-                || $keys[$name] === ''
-                || strlen($keys[$name]) > 16384
-            ) {
-                throw new RuntimeException('OAuth key material is invalid.');
-            }
-        }
-        $private = openssl_pkey_get_private($keys['private']);
-        if ($private === false) {
-            throw new RuntimeException('OAuth signing keys are invalid or do not match.');
-        }
-        $details = openssl_pkey_get_details($private);
         if (
-            !$details
-            || $details['type'] !== OPENSSL_KEYTYPE_RSA
-            || $details['bits'] < 3072
-            || !hash_equals($details['key'], $keys['public'])
+            count($keys) !== 2
+            || !is_string($keys['signing'] ?? null)
+            || preg_match('/^[a-f0-9]{64}$/D', $keys['signing']) !== 1
+            || !is_string($keys['encryption'] ?? null)
+            || $keys['encryption'] === ''
+            || strlen($keys['encryption']) > 16384
         ) {
-            throw new RuntimeException('OAuth signing keys are invalid or do not match.');
+            throw new RuntimeException('OAuth key material is invalid.');
         }
         Vendor\Defuse\Crypto\Key::loadFromAsciiSafeString($keys['encryption']);
         return [
-            'private' => $keys['private'],
-            'public' => $keys['public'],
+            'signing' => $keys['signing'],
             'encryption' => $keys['encryption'],
         ];
     }
@@ -230,22 +216,13 @@ final class Runtime
         return hash('sha256', wp_json_encode($keys));
     }
 
-    /** Prepare the original envelope format in memory. Setup owns all persistence. */
+    /** Prepare a new encrypted credential bundle in memory. Setup owns all persistence. */
     public static function generate(): array
     {
         self::load();
         $wrappingKey = self::wrappingKey();
-        $key = openssl_pkey_new(['private_key_bits' => 3072, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
-        if (!$key || !openssl_pkey_export($key, $private)) {
-            throw new RuntimeException('OAuth signing key generation failed.');
-        }
-        $details = openssl_pkey_get_details($key);
-        if (!$details || !isset($details['key'])) {
-            throw new RuntimeException('OAuth signing key generation failed.');
-        }
         $keys = self::validate([
-            'private' => $private,
-            'public' => $details['key'],
+            'signing' => bin2hex(random_bytes(32)),
             'encryption' => Vendor\Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString(),
         ]);
         $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);

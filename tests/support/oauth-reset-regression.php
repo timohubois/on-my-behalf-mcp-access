@@ -177,6 +177,7 @@ $resetThenInitialize = static function (OAuthTestDB $db) use (
 };
 $oldClient = $store->get('client', 'test-client');
 $beforeReplacement = Runtime::identity();
+$beforeKeys = Runtime::keys();
 $afterOperationInterleaves = [];
 $db->beforeLock = static function (OAuthTestDB $db) use (
     $resetThenInitialize,
@@ -190,6 +191,11 @@ verify(
         && $db->rows === $afterOperationInterleaves,
     'A queued real token endpoint rejects an older League server after reset and initialization without any ' .
     'protocol writes.',
+);
+verify(
+    Runtime::keys()['signing'] !== $beforeKeys['signing']
+        && Runtime::keys()['encryption'] !== $beforeKeys['encryption'],
+    'Initialization after reset replaces both the access-token secret and the League encryption key.',
 );
 verify(
     Runtime::identity() !== $beforeReplacement

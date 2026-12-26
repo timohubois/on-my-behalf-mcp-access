@@ -9,7 +9,6 @@ namespace OnMyBehalf\OAuth;
 use OnMyBehalf\Features\McpServer;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\AuthorizationServer;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\ResourceServer;
-use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\CryptKey;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\Grant\RefreshTokenGrant;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\Exception\OAuthServerException;
 use OnMyBehalf\OAuth\Vendor\Nyholm\Psr7\Factory\Psr17Factory;
@@ -458,9 +457,8 @@ final class Server
             $store = new Store();
             $verifiedIdentity = Runtime::verified($store);
             $repository = new Repository($store, identity: $verifiedIdentity['identity']);
-            $validator = new Validator($repository);
-            $key = new CryptKey($verifiedIdentity['keys']['public']);
-            $validator->setPublicKey($key);
+            $key = new AccessTokenKey($verifiedIdentity['keys']['signing']);
+            $validator = new Validator($repository, $key);
             $resourceServer = new ResourceServer($repository, $key, $validator);
             $psr = self::request();
             $header = $psr->getHeaderLine('Authorization');
@@ -670,7 +668,7 @@ final class Server
             $repository,
             $repository,
             $repository,
-            new CryptKey($keys['private']),
+            new AccessTokenKey($keys['signing']),
             Vendor\Defuse\Crypto\Key::loadFromAsciiSafeString($keys['encryption']),
         );
         $code = new AuthCodeGrant($repository, $repository, new DateInterval('PT5M'));

@@ -11,11 +11,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/../support/fail-on-diagnostics.php';
 require_once __DIR__ . '/../support/fixture-json.php';
 require_once __DIR__ . '/../support/assertions.php';
-use OnMyBehalf\OAuth\{Server, Store, Runtime, Repository, User, Validator, Registration, Setup};
+use OnMyBehalf\OAuth\{AccessTokenKey, Server, Store, Runtime, Repository, User, Validator, Registration, Setup};
 use OnMyBehalf\Tests\StandaloneUser;
 use OnMyBehalf\Tests\RequestBodyProbe;
 use OnMyBehalf\OAuth\Vendor\Nyholm\Psr7\{ServerRequest, Response};
-use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\CryptKey;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\Exception\{
     OAuthServerException,
     UniqueTokenIdentifierConstraintViolationException,
@@ -574,8 +573,10 @@ try {
     $keys = Runtime::keys($store);
     $savedOptions = $GLOBALS['test_options'];
     verify(
-        Runtime::keys() === $keys,
-        'Plugin-owned encrypted credentials return the same in-memory key material',
+        Runtime::keys() === $keys
+            && array_keys($keys) === ['signing', 'encryption']
+            && preg_match('/^[a-f0-9]{64}$/D', $keys['signing']) === 1,
+        'Encrypted credentials round-trip a 256-bit signing secret and a separate encryption key',
     );
     verify(
         array_values(
@@ -645,7 +646,8 @@ try {
     $configurationCase('changed-auth-key', $savedOptions);
     $configurationCase('changed-auth-salt', $savedOptions);
     verify(
-        !str_contains(serialize($savedOptions), $keys['private'])
+        !str_contains(serialize($savedOptions), $keys['signing'])
+            && !str_contains(serialize($savedOptions), hex2bin($keys['signing']))
             && !str_contains(serialize($savedOptions), $keys['encryption']),
         'Database options contain no plaintext OAuth secrets',
     );
@@ -676,11 +678,6 @@ try {
         'Missing-key failure leaves storage unchanged',
     );
     $GLOBALS['test_options'] = $savedOptions;
-    $changedKeys = $keys;
-    $changedKeys[
-        'encryption'
-    ] = OnMyBehalf\OAuth\Vendor\Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();
-    $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
     $wrappingKey = hash_hkdf(
         'sha256',
         AUTH_KEY,
@@ -688,17 +685,16 @@ try {
         'on-my-behalf/oauth-keys/v1',
         AUTH_SALT,
     );
-    $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(
-        wp_json_encode(['version' => 1, 'keys' => $changedKeys]),
-        'on-my-behalf/oauth-keys/v1',
-        $nonce,
-        $wrappingKey,
-    );
-    $GLOBALS['test_options']['on_my_behalf_oauth_keys'] = wp_json_encode([
-        'version' => 1,
-        'ciphertext' => base64_encode($nonce . $ciphertext),
-    ]);
-    $changedOptions = $GLOBALS['test_options'];
+    $wrap = static function (string $plaintext) use ($wrappingKey): string {
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(
+            $plaintext,
+            'on-my-behalf/oauth-keys/v1',
+            $nonce,
+            $wrappingKey,
+        );
+        return wp_json_encode(['version' => 1, 'ciphertext' => base64_encode($nonce . $ciphertext)]);
+    };
     $malformedEnvelopes = [
         ['{', JsonException::class],
         [wp_json_encode(['version' => 1, 'ciphertext' => []]), RuntimeException::class],
@@ -709,21 +705,19 @@ try {
         ],
         [str_repeat('x', 65537), RuntimeException::class],
     ];
+    $invalidSigningKeys = [];
+    foreach ([3, str_repeat('a', 63), str_repeat('a', 65), str_repeat('x', 64), $keys['signing'] . "\n"] as $bad) {
+        $invalidSigningKeys[] = [
+            wp_json_encode(['version' => 1, 'keys' => array_replace($keys, ['signing' => $bad])]),
+            RuntimeException::class,
+        ];
+    }
     foreach (
         [
             [wp_json_encode(['version' => 2, 'keys' => $keys]), RuntimeException::class],
             [wp_json_encode(['version' => 1, 'keys' => []]), RuntimeException::class],
-            [
-                wp_json_encode(['version' => 1, 'keys' => array_replace($keys, ['private' => 3])]),
-                RuntimeException::class,
-            ],
-            [
-                wp_json_encode([
-                    'version' => 1,
-                    'keys' => array_replace($keys, ['public' => 'mismatched public key']),
-                ]),
-                RuntimeException::class,
-            ],
+            [wp_json_encode(['version' => 1, 'keys' => $keys + ['extra' => 'unexpected']]), RuntimeException::class],
+            ...$invalidSigningKeys,
             [
                 wp_json_encode([
                     'version' => 1,
@@ -735,23 +729,11 @@ try {
             [str_repeat('x', 32769), RuntimeException::class],
         ] as [$plaintext, $exception]
     ) {
-        $payloadNonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
-        $payloadCiphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(
-            $plaintext,
-            'on-my-behalf/oauth-keys/v1',
-            $payloadNonce,
-            $wrappingKey,
-        );
-        $malformedEnvelopes[] = [
-            wp_json_encode([
-                'version' => 1,
-                'ciphertext' => base64_encode($payloadNonce . $payloadCiphertext),
-            ]),
-            $exception,
-        ];
+        $malformedEnvelopes[] = [$wrap($plaintext), $exception];
     }
     foreach ($malformedEnvelopes as [$encoded, $exception]) {
         $GLOBALS['test_options'] = $savedOptions;
+        denied(fn() => Runtime::decode($encoded), 'Malformed bundle rejected before fingerprint checks', $exception);
         $GLOBALS['test_options']['on_my_behalf_oauth_keys'] = $encoded;
         $before = $GLOBALS['test_options'];
         $writes = $GLOBALS['option_writes'];
@@ -766,17 +748,28 @@ try {
             'Rejected credential record shapes and sizes leave original persisted data untouched',
         );
     }
-    $GLOBALS['test_options'] = $changedOptions;
-    denied(
-        fn() => Runtime::keys(),
-        'Valid but changed provisioned keys fail fingerprint validation',
-        RuntimeException::class,
-    );
-    assertSetupRejected('Provisioning cannot adopt changed provisioned keys');
-    verify(
-        $GLOBALS['test_options'] === $changedOptions,
-        'Changed keys and original fingerprint remain untouched on rejection',
-    );
+    foreach (
+        [
+            'signing' => bin2hex(random_bytes(32)),
+            'encryption' => OnMyBehalf\OAuth\Vendor\Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString(),
+        ] as $name => $replacement
+    ) {
+        $changedKeys = array_replace($keys, [$name => $replacement]);
+        $bundle = $wrap(wp_json_encode(['version' => 1, 'keys' => $changedKeys]));
+        verify(Runtime::decode($bundle) === $changedKeys, "The replacement $name key is valid.");
+        $GLOBALS['test_options'] = array_replace($savedOptions, [Runtime::KEY_OPTION => $bundle]);
+        $changedOptions = $GLOBALS['test_options'];
+        denied(
+            fn() => Runtime::keys(),
+            "Changing only the $name key fails fingerprint validation",
+            RuntimeException::class,
+        );
+        assertSetupRejected("Provisioning cannot adopt a changed $name key");
+        verify(
+            $GLOBALS['test_options'] === $changedOptions,
+            'Changed keys and original fingerprint remain untouched on rejection',
+        );
+    }
     $GLOBALS['test_options'] = $savedOptions;
     $GLOBALS['cached_option_overrides'] = [
         'on_my_behalf_oauth_keys' => null,
@@ -1165,7 +1158,7 @@ try {
         }
     };
     $identifierGrant->setAccessTokenRepository($repo);
-    $identifierGrant->setPrivateKey(new CryptKey($keys['private']));
+    $identifierGrant->setPrivateKey(new AccessTokenKey($keys['signing']));
     $beforeGenerationWrites = $GLOBALS['oauth_test_db']->writes;
     $generated = $store->transaction(fn() => $identifierGrant->issue($collisionClient));
     verify(
@@ -1468,8 +1461,7 @@ try {
     denied(fn() => $exchange($body), 'Code replay denied');
     $validate = function (string $token, string $separator = ' ') use ($store) {
         $repo = new Repository($store);
-        $validator = new Validator($repo);
-        $validator->setPublicKey(new CryptKey(Runtime::keys()['public']));
+        $validator = new Validator($repo, new AccessTokenKey(Runtime::keys()['signing']));
         return $validator->validateAuthorization(
             (new ServerRequest('POST', Server::resource()))->withHeader(
                 'Authorization',
@@ -1488,8 +1480,7 @@ try {
             'Bearer accepts one-or-more SP separators only',
         );
     }
-    $headerValidator = new Validator(new Repository($store));
-    $headerValidator->setPublicKey(new CryptKey($keys['public']));
+    $headerValidator = new Validator(new Repository($store), new AccessTokenKey($keys['signing']));
     foreach (["Bearer\t", "Bearer \t", 'Bearer', 'Basic '] as $prefix) {
         $malformedRequest = (new ServerRequest('POST', Server::resource()))->withHeader(
             'Authorization',
@@ -1517,7 +1508,35 @@ try {
         );
     }
     $parts = explode('.', $tokens['access_token']);
+    $header = json_decode(base64_decode(strtr($parts[0], '-_', '+/')), true);
     $claims = json_decode(base64_decode(strtr($parts[1], '-_', '+/')), true);
+    $secret = hex2bin($keys['signing']);
+    $mac = hash_hmac('sha256', $parts[0] . '.' . $parts[1], $secret, true);
+    verify(
+        $header['alg'] === 'HS256' && hash_equals($mac, base64_decode(strtr($parts[2], '-_', '+/'))),
+        'League issues HS256 using the raw 32-byte signing secret',
+    );
+    $otherKeys = Runtime::decode(Runtime::generate()['bundle']);
+    $otherSite = new Validator(new Repository($store), new AccessTokenKey($otherKeys['signing']));
+    $bearerRequest = (new ServerRequest('POST', Server::resource()))->withHeader(
+        'Authorization',
+        'Bearer ' . $tokens['access_token'],
+    );
+    denied(
+        fn() => $otherSite->validateAuthorization($bearerRequest),
+        'An independently initialized identity rejects the same bearer even with the same live records',
+        RequiredConstraintsViolated::class,
+    );
+    // Keep a valid HS256 MAC so that the rejection depends on the declared algorithm.
+    $header['alg'] = 'HS512';
+    $input = rtrim(strtr(base64_encode(wp_json_encode($header)), '+/', '-_'), '=') . '.' . $parts[1];
+    $mac = hash_hmac('sha256', $input, $secret, true);
+    $wrongAlgorithm = $input . '.' . rtrim(strtr(base64_encode($mac), '+/', '-_'), '=');
+    denied(
+        fn() => $validate($wrongAlgorithm),
+        'The JWT header must declare the configured algorithm',
+        RequiredConstraintsViolated::class,
+    );
     verify(
         $claims['aud'] === Server::resource()
             && $claims['client_id'] === 'test-client'
@@ -1533,12 +1552,11 @@ try {
         'Modified JWT signature denied',
         RequiredConstraintsViolated::class,
     );
-    $sign = function (array $override) use ($claims) {
+    $sign = function (array $override) use ($claims, $secret) {
         $values = array_replace($claims, $override);
-        $config = OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Configuration::forAsymmetricSigner(
-            new OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Rsa\Sha256(),
-            OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Key\InMemory::plainText(Runtime::keys()['private']),
-            OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Key\InMemory::plainText('unused'),
+        $config = OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Configuration::forSymmetricSigner(
+            new OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Hmac\Sha256(),
+            OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Key\InMemory::plainText($secret),
         );
         $builder = $config
             ->builder()

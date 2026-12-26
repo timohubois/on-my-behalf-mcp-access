@@ -7,11 +7,7 @@ declare(strict_types=1);
 namespace OnMyBehalf\OAuth;
 
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\AuthorizationValidators\AuthorizationValidatorInterface;
-use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\CryptKeyInterface;
 use OnMyBehalf\OAuth\Vendor\League\OAuth2\Server\Exception\OAuthServerException;
-use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Configuration;
-use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Key\InMemory;
-use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Signer\Rsa\Sha256;
 use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\UnencryptedToken;
 use OnMyBehalf\OAuth\Vendor\Lcobucci\JWT\Validation\Constraint;
 use OnMyBehalf\OAuth\Vendor\Psr\Http\Message\ServerRequestInterface;
@@ -23,13 +19,8 @@ defined('ABSPATH') || exit;
 
 final class Validator implements AuthorizationValidatorInterface
 {
-    private CryptKeyInterface $publicKey;
-    public function __construct(private Repository $repository)
+    public function __construct(private Repository $repository, private AccessTokenKey $key)
     {
-    }
-    public function setPublicKey(CryptKeyInterface $key): void
-    {
-        $this->publicKey = $key;
     }
     public function validateAuthorization(ServerRequestInterface $request): ServerRequestInterface
     {
@@ -37,11 +28,7 @@ final class Validator implements AuthorizationValidatorInterface
         if (count($headers) !== 1 || !preg_match('/^Bearer +([A-Za-z0-9._-]+)$/iD', $headers[0], $match)) {
             throw OAuthServerException::accessDenied();
         }
-        $config = Configuration::forAsymmetricSigner(
-            new Sha256(),
-            InMemory::plainText('unused'),
-            InMemory::plainText($this->publicKey->getKeyContents()),
-        );
+        $config = $this->key->configuration();
         $token = $config->parser()->parse($match[1]);
         $clock = new class implements ClockInterface {
             public function now(): DateTimeImmutable
