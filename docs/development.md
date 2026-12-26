@@ -2,18 +2,19 @@
 
 ## Setup from a fresh checkout
 
-Build with PHP 8.3, the version used in Commit Checks. Install the required PHP extensions and DOM for lint tooling, plus Composer 2, standard shell utilities, WP-CLI and Node.js. The locked OAuth and JWT dependencies do not allow a Composer install on PHP 8.6. This is a source-build constraint; compatibility of the already-built plugin on PHP 8.6 is not established by the build check.
+Build with PHP 8.3, the version used in Commit Checks. Install the required PHP extensions, including DOM for lint tooling and ZIP for WP-CLI. You also need Composer 2, standard shell utilities, WP-CLI and Node.js. The locked OAuth and JWT dependencies do not allow a Composer install on PHP 8.6. This is a source-build constraint; compatibility of the already-built plugin on PHP 8.6 is not established by the build check.
 
 From a development checkout, not a live installed plugin:
 
 ```sh
 composer install
 composer build:oauth
-wp core download --version=7.2-RC4 --path=/path/to/wordpress-source
+wp core download https://downloads.wordpress.org/release/wordpress-7.2.zip --path=/path/to/wordpress-source
+wp core verify-checksums --version=7.2 --path=/path/to/wordpress-source
 export WORDPRESS_ROOT=/path/to/wordpress-source
 ```
 
-This uses the same WordPress source as Commit Checks. Once final WordPress 7.2 is available, use it for release verification.
+Like Commit Checks, use the ZIP because PHP’s tar extractor can truncate long WordPress filenames.
 
 `composer install` prepares `vendor/`. `composer build:oauth` installs the locked production packages in a separate workspace, runs PHP-Scoper with [scoper.inc.php](../scoper.inc.php), and generates a separate autoloader for `vendor-prefixed/`. It replaces that generated directory, not `vendor/`. Do not rebuild on a running site, edit generated files by hand, or run `composer update` just to package a release.
 
@@ -71,6 +72,6 @@ php tests/package.php "$stage/$slug"
 printf '%s\n' "$stage/$slug.zip"
 ```
 
-Install that exact ZIP on a clean site with WordPress and MCP Adapter. Check provider defaults before enabling the required abilities through an integration such as WordPress AI’s optional **Tools → MCP Access** screen. Run Plugin Check and verify activation, the main workflow in an intended MCP client, and the relevant assets, integrations and localization. A 7.2 prerelease run is preflight, not final-version acceptance.
+Install that exact ZIP on a clean site with WordPress and MCP Adapter. Check provider defaults before enabling the required abilities through an integration such as WordPress AI’s optional **Tools → MCP Access** screen. Run Plugin Check and verify activation, the main workflow in an intended MCP client, and the relevant assets, integrations and localization.
 
 The first directory submission is manual. After WordPress.org approval, deploy through GitHub Actions using the checked staging directory as `BUILD_DIR` for the same [10up Plugin Deploy action](https://github.com/10up/action-wordpress-plugin-deploy) used by the other plugins. The release tag, plugin version, and `readme.txt` stable tag must match. Commit Checks do not publish anything.

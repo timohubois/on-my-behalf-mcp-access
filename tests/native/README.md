@@ -2,18 +2,19 @@
 
 Commit Checks run every PHP file in this directory against disposable sites with the staged plugin installed. This suite is separate from `composer test`.
 
-The runner starts with WordPress 7.2-RC4, Twenty Twenty-Five, WordPress AI 1.6.0 and MCP Adapter 0.7.2, then checks the optional integrations with Secure Custom Fields 6.9.10, ACF Hide Layout 1.2.1, Yoast SEO 29.0 and Flynt 2.1.2. The runner explicitly selects the CLI context and supplies an administrator only when needed. Each check runs in a separate WP-CLI process. For Yoast bearer authentication and the two frontend preview runs, the runner opens an owned loopback listener and enrolls a disposable editor through the actual WordPress login, unchecked consent form and OAuth exchange. It removes the sites, database, listener and credentials on exit. This is scripted HTTP, not browser or intended-client acceptance.
+The runner starts with WordPress 7.2, Twenty Twenty-Five, WordPress AI 1.6.0 and MCP Adapter 0.7.2, then checks the optional integrations with Secure Custom Fields 6.9.10, ACF Hide Layout 1.2.1, Yoast SEO 29.0 and Flynt 2.1.2. The runner explicitly selects the CLI context and supplies an administrator only when needed. Each check runs in a separate WP-CLI process. For Yoast bearer authentication and the two frontend preview runs, the runner opens an owned loopback listener and enrolls a disposable editor through the actual WordPress login, unchecked consent form and OAuth exchange. It removes the sites, database, listener and credentials on exit. This is scripted HTTP, not browser or intended-client acceptance.
 
 ## Run the CI suite locally
 
-From the checkout after [building the scoped runtime](../../docs/development.md#setup-from-a-fresh-checkout), run as an unprivileged user with PHP 8.3+ (including cURL, DOM, GD and MySQLi), WP-CLI, MariaDB server and client tools, rsync, curl, unzip and jq:
+From the checkout after [building the scoped runtime](../../docs/development.md#setup-from-a-fresh-checkout), run as an unprivileged user with PHP 8.3+ (including cURL, DOM, GD, MySQLi and ZIP), WP-CLI, MariaDB server and client tools, rsync, curl, unzip and jq:
 
 ```bash
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 slug=on-my-behalf-mcp-access
 stage="$work/$slug"
-wp core download --version=7.2-RC4 --path="$work/wordpress"
+wp core download https://downloads.wordpress.org/release/wordpress-7.2.zip --path="$work/wordpress"
+wp core verify-checksums --version=7.2 --path="$work/wordpress"
 mkdir "$stage"
 rsync -a --no-links --exclude-from=.distignore ./ "$stage/"
 php tests/package.php "$stage"
