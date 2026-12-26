@@ -292,7 +292,7 @@ $fixture_users = [
     9 => ['read' => true, 'edit' => []],
 ];
 $grant = [
-    'id' => 'grant.fixture',
+    'id' => str_repeat('a', 48),
     'client_id' => 'client-fixture',
     'user_id' => 7,
     'resource' => $fixture_resource,
@@ -453,12 +453,13 @@ $assert(
     'Invalid claims never reach storage or a frontend post read.',
 );
 
+$replacement = str_repeat('b', 48);
 foreach (
     [
         ['revoked' => true],
         ['abilities' => []],
         ['resource' => 'https://foreign.test/'],
-        ['id' => 'replacement'],
+        ['id' => $replacement],
         ['expires' => 1],
         ['user_id' => 99],
     ] as $changed
@@ -470,7 +471,7 @@ foreach (
     );
 }
 unset($fixture_rows['grant'][$grant['id']]);
-$fixture_rows['grant']['replacement'] = array_replace($grant, ['id' => 'replacement']);
+$fixture_rows['grant'][$replacement] = array_replace($grant, ['id' => $replacement]);
 $assert($open() === null, 'Another approval for the same application does not replace the original.');
 $fixture_rows['grant'][$grant['id']] = $grant;
 $assert($open() instanceof WP_Post, 'Reallowing on the same live approval can restore an unexpired link.');

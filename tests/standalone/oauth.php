@@ -1096,7 +1096,7 @@ try {
     );
     denied(fn() => $server->validateAuthorizationRequest($bad), 'Redirect exact matching');
     $grant = [
-        'id' => 'grant-one',
+        'id' => bin2hex(random_bytes(24)),
         'user_id' => 7,
         'client_id' => 'test-client',
         'resource' => Server::resource(),
@@ -1208,6 +1208,7 @@ try {
         return json_decode((string) $response->getBody(), true, 32, JSON_THROW_ON_ERROR);
     };
     // Exercise our subclass through the real League server, for both public and confidential clients.
+    $callbackIds = [];
     foreach ([false, true] as $confidential) {
         foreach (
             [
@@ -1225,11 +1226,12 @@ try {
                 'secret_hash' => $confidential ? password_hash('correct-secret', PASSWORD_DEFAULT) : '',
             ]);
             $callbackGrant = array_replace($grant, [
-                'id' => 'grant-' . $id,
+                'id' => bin2hex(random_bytes(24)),
                 'client_id' => $id,
                 'expires' => 0,
                 'policy' => 'self-service',
             ]);
+            $callbackIds[$id] = $callbackGrant['id'];
             $callbackParams = array_replace($params, ['client_id' => $id, 'redirect_uri' => $chosenUri]);
             $callbackRepo = new Repository($store);
             $callbackServer = Server::authorizationServer($callbackRepo);
@@ -1377,7 +1379,7 @@ try {
         'redirect_uri' => $codeOnly['redirect_uris'][0],
     ]);
     $codeOnlyGrant = array_replace($grant, [
-        'id' => 'code-only-grant',
+        'id' => bin2hex(random_bytes(24)),
         'client_id' => $codeOnly['client_id'],
     ]);
     $codeOnlyResponse = $store->transaction(function () use (
@@ -1476,13 +1478,13 @@ try {
         );
     };
     verify(
-        $validate($tokens['access_token'])->getAttribute('on_my_behalf_connection')['id'] === 'grant-one',
+        $validate($tokens['access_token'])->getAttribute('on_my_behalf_connection')['id'] === $grant['id'],
         'JWT verifies connection identity',
     );
     foreach (['  ', '     '] as $separator) {
         verify(
             $validate($tokens['access_token'], $separator)->getAttribute('on_my_behalf_connection')['id'] ===
-                'grant-one',
+                $grant['id'],
             'Bearer accepts one-or-more SP separators only',
         );
     }
@@ -1558,7 +1560,7 @@ try {
             'aud' => 'test-client',
             'client_id' => 'wrong-client',
             'sub' => '999',
-            'grant_id' => 'wrong-grant',
+            'grant_id' => $callbackIds['callback-0-0'],
             'scopes' => ['admin'],
             'exp' => time() - 1,
             'nbf' => time() + 600,
@@ -1612,7 +1614,7 @@ try {
     verify($next['refresh_token'] !== $tokens['refresh_token'], 'Refresh rotation');
     denied(fn() => $validate($tokens['access_token']), 'Rotated access token revoked');
     verify(
-        $validate($next['access_token'])->getAttribute('on_my_behalf_connection')['id'] === 'grant-one',
+        $validate($next['access_token'])->getAttribute('on_my_behalf_connection')['id'] === $grant['id'],
         'Rotated token retains grant',
     );
     $GLOBALS['admin_caps']['read'] = false;
@@ -1633,7 +1635,7 @@ try {
         'Replay containment retains exact requested resource binding',
     );
     verify(
-        $store->get('grant', 'grant-one')['revoked'] === false,
+        $store->get('grant', $grant['id'])['revoked'] === false,
         'Ineligible issuance and unbound replay attempts never revoke a family',
     );
     denied(
@@ -1641,7 +1643,7 @@ try {
         'Authentic used refresh replay is denied even while native read is removed',
     );
     verify(
-        $store->get('grant', 'grant-one')['revoked'] === true,
+        $store->get('grant', $grant['id'])['revoked'] === true,
         'Ineligible replay still persists family revocation after rollback',
     );
     $GLOBALS['admin_caps']['read'] = true;
@@ -1654,7 +1656,7 @@ try {
         'Restoring native read cannot revive successor refresh issuance',
     );
     verify(
-        $store->get('grant', 'grant-one')['revoked'] === true,
+        $store->get('grant', $grant['id'])['revoked'] === true,
         'Replay revocation persists after rollback',
     );
     verify(
@@ -1752,14 +1754,15 @@ try {
         'Even administrators cannot manage another account approval',
     );
     $GLOBALS['admin_caps'] = ['read' => true, 'manage_options' => true];
+    $profileId = bin2hex(random_bytes(24));
     $profileGrant = array_replace($grant, [
-        'id' => 'native-profile-grant',
+        'id' => $profileId,
         'abilities' => ['test/read'],
         'revoked' => false,
     ]);
-    $otherGrant = array_replace($profileGrant, ['id' => 'other-account-grant', 'user_id' => 8]);
+    $otherGrant = array_replace($profileGrant, ['id' => bin2hex(random_bytes(24)), 'user_id' => 8]);
     $unsupportedListGrant = array_replace($profileGrant, [
-        'id' => 'unsupported-list-grant',
+        'id' => bin2hex(random_bytes(24)),
         'expires' => time() + 3600,
     ]);
     unset($unsupportedListGrant['policy']);
@@ -1802,12 +1805,12 @@ try {
         'Grants use a native table',
     );
     verify(
-        !str_contains($section, 'unsupported-list-grant'),
+        !str_contains($section, $unsupportedListGrant['id']),
         'Unsupported approvals are ignored read-only rather than offered normal UI controls',
     );
     verify(
         str_contains($section, 'view=actions')
-            && str_contains($section, 'on_my_behalf_connection=grant-callback-0-0'),
+            && str_contains($section, 'on_my_behalf_connection=' . $callbackIds['callback-0-0']),
         'Self-service Edit access links target the parent application-bound actions page',
     );
     verify(
@@ -1819,9 +1822,9 @@ try {
             && str_contains($section, 'method="post"'),
         'Approvals use a native POST selection form; search and filters redirect read-only to GET',
     );
-    verify(!str_contains($section, 'other-account-grant'), 'Owner cannot see another account grant controls');
+    verify(!str_contains($section, $otherGrant['id']), 'Owner cannot see another account grant controls');
     verify(
-        str_contains($section, 'on_my_behalf_connection=native-profile-grant')
+        str_contains($section, 'on_my_behalf_connection=' . $profileId)
             && str_contains($section, 'view=actions')
             && str_contains($section, 'on_my_behalf_view=revoke'),
         'Read-only links provide a per-app Actions page and a native revoke panel without JavaScript',
@@ -1833,7 +1836,7 @@ try {
         $xpath->query('//form//form | //form[@id="on-my-behalf-revoke-confirmation"]')->length === 0,
         'The approval list has no nested forms or inline final revocation form',
     );
-    $row = $xpath->query('//tr[@id="on-my-behalf-approval-native-profile-grant"]')->item(0);
+    $row = $xpath->query('//tr[@id="on-my-behalf-approval-' . $profileId . '"]')->item(0);
     verify($row !== null, 'The exact own approval has an identifiable row');
     verify(
         $xpath->query('.//a[text()="Manage access" and contains(@href,"view=actions")]', $row)->length === 1,
@@ -1849,7 +1852,7 @@ try {
         'Rendering native grants never provisions keys or mutates approvals',
     );
     foreach (['edit', 'revoke', 'other', ['edit']] as $view) {
-        $query = ['on_my_behalf_connection' => 'native-profile-grant', 'on_my_behalf_view' => $view];
+        $query = ['on_my_behalf_connection' => $profileId, 'on_my_behalf_view' => $view];
         $panelAdmin = new OnMyBehalf\Admin\Applications();
         $panelAdmin->prepareConnections($owner, $query);
         ob_start();
@@ -1878,14 +1881,14 @@ try {
             verify(
                 $panelQuery->query(
                     './input[@name="on_my_behalf_connections_nonce" and ' .
-                    '@value="valid-on_my_behalf_connections_7_native-profile-grant"]',
+                    '@value="valid-on_my_behalf_connections_7_' . $profileId . '"]',
                     $review,
                 )->length === 1,
                 'Confirmation binds the nonce to the exact own approval',
             );
             verify(
                 $panelQuery->query(
-                    './input[@name="on_my_behalf_connections[native-profile-grant][revoke]" and @value="1"]',
+                    './input[@name="on_my_behalf_connections[' . $profileId . '][revoke]" and @value="1"]',
                     $review,
                 )->length === 1,
                 'Confirmation posts an explicit revoke for the selected approval',
@@ -1899,7 +1902,7 @@ try {
     $foreignAdmin = new OnMyBehalf\Admin\Applications();
     rejectedAs(
         fn() => $foreignAdmin->prepareConnections($owner, [
-            'on_my_behalf_connection' => 'other-account-grant',
+            'on_my_behalf_connection' => $otherGrant['id'],
             'on_my_behalf_view' => 'revoke',
         ]),
         InvalidArgumentException::class,
@@ -1909,7 +1912,7 @@ try {
     $foreignAdmin->connectionSection($owner);
     $foreignPanel = ob_get_clean();
     verify(
-        !str_contains($foreignPanel, 'other-account-grant'),
+        !str_contains($foreignPanel, $otherGrant['id']),
         'A foreign grant query cannot disclose its native panel',
     );
     ob_start();
@@ -1917,35 +1920,35 @@ try {
     verify(ob_get_clean() === '', 'Another ordinary account cannot render private grant controls');
     $post = [
         'user_id' => '7',
-        'on_my_behalf_connections_nonce' => 'valid-on_my_behalf_connections_7_native-profile-grant',
+        'on_my_behalf_connections_nonce' => 'valid-on_my_behalf_connections_7_' . $profileId,
         'on_my_behalf_connections_form' => '1',
-        'on_my_behalf_connections' => ['native-profile-grant' => ['present' => '1', 'abilities' => []]],
+        'on_my_behalf_connections' => [$profileId => ['present' => '1', 'abilities' => []]],
     ];
     $_SERVER['REQUEST_METHOD'] = 'POST';
     foreach (
         [
             ['user_id' => '8'],
             ['on_my_behalf_connections_nonce' => 'invalid'],
-            ['on_my_behalf_connections' => ['other-account-grant' => ['present' => '1', 'revoke' => '1']]],
+            ['on_my_behalf_connections' => [$otherGrant['id'] => ['present' => '1', 'revoke' => '1']]],
             [
                 'on_my_behalf_connections' => [
-                    'native-profile-grant' => ['present' => '1', 'abilities' => ['test/read']],
+                    $profileId => ['present' => '1', 'abilities' => ['test/read']],
                 ],
             ],
-            ['on_my_behalf_connections' => ['native-profile-grant' => ['present' => '1', 'abilities' => []]]],
-            ['on_my_behalf_connections' => ['native-profile-grant' => ['present' => '1']]],
+            ['on_my_behalf_connections' => [$profileId => ['present' => '1', 'abilities' => []]]],
+            ['on_my_behalf_connections' => [$profileId => ['present' => '1']]],
             [
                 'on_my_behalf_connections' => [
-                    'native-profile-grant' => ['present' => '1', 'revoke' => '1', 'abilities' => []],
+                    $profileId => ['present' => '1', 'revoke' => '1', 'abilities' => []],
                 ],
             ],
             [
                 'on_my_behalf_connections' => [
-                    'native-profile-grant' => ['present' => '1', 'revoke' => '1'],
-                    'other-account-grant' => ['present' => '1', 'revoke' => '1'],
+                    $profileId => ['present' => '1', 'revoke' => '1'],
+                    $otherGrant['id'] => ['present' => '1', 'revoke' => '1'],
                 ],
             ],
-            ['on_my_behalf_connections' => ['unsupported-list-grant' => ['present' => '1', 'revoke' => '1']]],
+            ['on_my_behalf_connections' => [$unsupportedListGrant['id'] => ['present' => '1', 'revoke' => '1']]],
         ] as $invalid
     ) {
         $beforeInvalid = $store->rows('grant');
@@ -1967,7 +1970,7 @@ try {
         );
     }
     $_POST = array_replace($post, [
-        'on_my_behalf_connections' => ['native-profile-grant' => ['present' => '1', 'revoke' => '1']],
+        'on_my_behalf_connections' => [$profileId => ['present' => '1', 'revoke' => '1']],
     ]);
     try {
         $admin->saveConnections();
@@ -1979,13 +1982,13 @@ try {
         );
     }
     verify(
-        $store->get('grant', 'native-profile-grant')['revoked'] === true
-            && empty($store->get('grant', 'other-account-grant')['revoked']),
+        $store->get('grant', $profileId)['revoked'] === true
+            && empty($store->get('grant', $otherGrant['id'])['revoked']),
         'Owner revokes only the selected approval',
     );
 
     $oldResource = 'https://example.test/wp-json/mcp/mcp-adapter-default-server';
-    $oldGrant = array_replace($profileGrant, ['id' => 'old-resource-grant', 'resource' => $oldResource]);
+    $oldGrant = array_replace($profileGrant, ['id' => bin2hex(random_bytes(24)), 'resource' => $oldResource]);
     $store->transaction(function () use ($store, $oldGrant) {
         $store->put('grant', $oldGrant['id'], $oldGrant, $oldGrant['expires']);
         foreach (['code', 'token', 'refresh'] as $kind) {
@@ -2042,17 +2045,18 @@ try {
     libxml_clear_errors();
     libxml_use_internal_errors($previous);
     $oldQuery = new DOMXPath($oldDocument);
+    $oldRow = '//tr[@id="on-my-behalf-approval-' . $oldGrant['id'] . '"]';
     verify(
-        $oldQuery->query('//tr[@id="on-my-behalf-approval-old-resource-grant"]')->length === 1
+        $oldQuery->query($oldRow)->length === 1
             && $oldQuery->query(
-                '//tr[@id="on-my-behalf-approval-old-resource-grant"]/td[contains(@class,"column-actions")]/p',
+                $oldRow . '/td[contains(@class,"column-actions")]/p',
             )->length === 0,
         'An old-resource connection problem is not duplicated as a misleading unavailable-ability count',
     );
 
     if ($GLOBALS['oauth_test_db'] instanceof OAuthTestDB) {
         $db = $GLOBALS['oauth_test_db'];
-        $revokeGrant = array_replace($profileGrant, ['id' => 'revoke-uncertainty']);
+        $revokeGrant = array_replace($profileGrant, ['id' => bin2hex(random_bytes(24))]);
         $store->transaction(fn() => $store->put('grant', $revokeGrant['id'], $revokeGrant));
         $_POST = array_replace($post, [
             'on_my_behalf_connections_nonce' => wp_create_nonce(
@@ -2117,7 +2121,7 @@ try {
         oauthTestAbility('provider/registered-external', ['edit_theme_options']),
     ];
     $selfService = array_replace($grant, [
-        'id' => 'self-service-editor',
+        'id' => bin2hex(random_bytes(24)),
         'expires' => 0,
         'policy' => 'self-service',
         'abilities' => [OAUTH_READ, 'provider/unavailable'],
@@ -2139,12 +2143,12 @@ try {
         'Shared approval reads return the exact authorized native record',
     );
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::readOwnGrant($store, 8, 'other-account-grant'),
+        fn() => OnMyBehalf\OAuth\Approvals::readOwnGrant($store, 8, $otherGrant['id']),
         InvalidArgumentException::class,
         'The shared read boundary independently rejects another account scope',
     );
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::readOwnGrant($store, 7, 'other-account-grant'),
+        fn() => OnMyBehalf\OAuth\Approvals::readOwnGrant($store, 7, $otherGrant['id']),
         InvalidArgumentException::class,
         'The shared read boundary independently rejects a foreign approval ID',
     );
@@ -2158,12 +2162,12 @@ try {
         'Wrong-resource approval is not presented as a live current-server connection',
     );
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::loadConnection(8, 'other-account-grant'),
+        fn() => OnMyBehalf\OAuth\Approvals::loadConnection(8, $otherGrant['id']),
         InvalidArgumentException::class,
         'Own-account read API never has an administrator override',
     );
     rejectedAs(
-        fn() => OnMyBehalf\OAuth\Approvals::loadConnection(7, 'other-account-grant'),
+        fn() => OnMyBehalf\OAuth\Approvals::loadConnection(7, $otherGrant['id']),
         InvalidArgumentException::class,
         'A forged approval ID cannot disclose another account record',
     );
@@ -2183,7 +2187,7 @@ try {
 
     // The own-account revocation service independently authorizes the target and the exact set.
     $missingClientGrant = array_replace($selfService, [
-        'id' => 'revoke-missing-client',
+        'id' => str_repeat('e', 48),
         'client_id' => 'missing-client',
     ]);
     $store->transaction(fn() => $store->put('grant', $missingClientGrant['id'], $missingClientGrant));
@@ -2211,7 +2215,7 @@ try {
             [$validId, 7],
             [$validId, ''],
             [$validId, str_repeat('x', 129)],
-            [$validId, 'missing-grant'],
+            [$validId, bin2hex(random_bytes(24))],
             [$validId, strtoupper($validId)],
             [$validId, $otherGrant['id']],
             [$validId, $profileGrant['id']],
@@ -2260,7 +2264,7 @@ try {
         'approvals, preserving every other field',
     );
     $legacyEditor = array_replace($grant, [
-        'id' => 'unsupported-editor',
+        'id' => bin2hex(random_bytes(24)),
         'revoked' => false,
         'expires' => time() + 3600,
     ]);
@@ -2447,7 +2451,9 @@ try {
             ['expires' => time() + 60],
             ['user_id' => '7'],
             ['revoked' => '0'],
-            ['id' => 'not-the-stored-key'],
+            ['id' => str_repeat('a', 47)],
+            ['id' => str_repeat('A', 48)],
+            ['id' => $otherGrant['id']],
         ] as $invalid
     ) {
         $malformed = array_replace($selfService, $invalid);
@@ -2681,9 +2687,11 @@ try {
         parse_str(wp_parse_url($response->getHeaderLine('Location'), PHP_URL_QUERY), $code);
         return $exchange(array_replace($body, ['code' => $code['code']]));
     };
-    $firstApproval = $issueForGrant(array_replace($selfService, ['id' => 'same-app-first-approval']));
-    $secondApproval = $issueForGrant(array_replace($selfService, ['id' => 'same-app-second-approval']));
-    OnMyBehalf\OAuth\Approvals::revokeConnections(7, ['same-app-first-approval']);
+    $firstId = bin2hex(random_bytes(24));
+    $secondId = bin2hex(random_bytes(24));
+    $firstApproval = $issueForGrant(array_replace($selfService, ['id' => $firstId]));
+    $secondApproval = $issueForGrant(array_replace($selfService, ['id' => $secondId]));
+    OnMyBehalf\OAuth\Approvals::revokeConnections(7, [$firstId]);
     denied(fn() => $validate($firstApproval['access_token']), 'The revoked approval cannot authorize access.');
     denied(
         fn() => $exchange(array_replace($refresh, ['refresh_token' => $firstApproval['refresh_token']])),
@@ -2692,13 +2700,13 @@ try {
     $renewedApproval = $exchange(array_replace($refresh, ['refresh_token' => $secondApproval['refresh_token']]));
     verify(
         $validate($renewedApproval['access_token'])->getAttribute('on_my_behalf_connection')['id'] ===
-            'same-app-second-approval',
+            $secondId,
         'Revocation leaves another approval for the same account and client able to renew and authorize.',
     );
 
     // The fixture's original consent is 31 days ago: the former absolute family deadline is already past.
     $rollingGrant = array_replace($selfService, [
-        'id' => 'rolling-family',
+        'id' => bin2hex(random_bytes(24)),
         'authorized_at' => time() - 31 * DAY_IN_SECONDS,
     ]);
     $formerFamilyDeadline = $rollingGrant['authorized_at'] + 30 * DAY_IN_SECONDS;
@@ -2785,7 +2793,7 @@ try {
         'Post-boundary replay revocation survives transaction rollback',
     );
 
-    $expiredGrant = array_replace($rollingGrant, ['id' => 'expired-vs-used-family']);
+    $expiredGrant = array_replace($rollingGrant, ['id' => bin2hex(random_bytes(24))]);
     $first = $issueForGrant($expiredGrant);
     $firstPayload = $decryptCredential($first['refresh_token']);
     $successor = $exchange(array_replace($refresh, ['refresh_token' => $first['refresh_token']]));
@@ -2833,6 +2841,8 @@ try {
             ['used' => 1],
             ['grant_id' => []],
             ['grant_id' => ''],
+            ['grant_id' => str_repeat('a', 47)],
+            ['grant_id' => str_repeat('A', 48)],
             ['expires' => 0],
             ['expires' => 'later'],
             ['used' => true, 'expires' => null],
@@ -2902,7 +2912,7 @@ try {
             ['policy' => 'self-service', 'expires' => time() + 3600],
         ] as $index => $unsupported
     ) {
-        $seed = array_replace($grant, ['id' => 'unsupported-protocol-' . $index]);
+        $seed = array_replace($grant, ['id' => bin2hex(random_bytes(24))]);
         $issued = $issueForGrant($seed);
         $payload = $decryptCredential($issued['refresh_token']);
         $old = array_replace($seed, $unsupported);
@@ -2984,7 +2994,7 @@ try {
         );
     }
     if ($GLOBALS['oauth_test_db'] instanceof OAuthTestDB) {
-        $uncertainGrant = array_replace($selfService, ['id' => 'uncertain-rotation']);
+        $uncertainGrant = array_replace($selfService, ['id' => bin2hex(random_bytes(24))]);
         $uncertainTokens = $issueForGrant($uncertainGrant);
         $uncertainRequest = array_replace($refresh, ['refresh_token' => $uncertainTokens['refresh_token']]);
         $db = $GLOBALS['oauth_test_db'];
@@ -3093,7 +3103,8 @@ try {
     $consentCode = $store->get('code', $consentPayload['auth_code_id']);
     $consented = $store->get('grant', $consentCode['grant_id']);
     verify(
-        $consented['policy'] === 'self-service'
+        preg_match('/^[a-f0-9]{48}$/D', $consented['id']) === 1
+            && $consented['policy'] === 'self-service'
             && $consented['expires'] === 0
             && $consented['abilities'] === $selected,
         'Packed approval stores exact built-in and third-party IDs only when the user has the provider capability',
@@ -3556,7 +3567,7 @@ try {
     $_SERVER['REQUEST_URI'] = '/wp-json/on-my-behalf/v1/mcp';
     unset($_SERVER['HTTP_ORIGIN']);
     $localParams = array_replace($params, ['resource' => Server::resource()]);
-    $localGrant = array_replace($grant, ['id' => 'local-http-grant', 'resource' => Server::resource()]);
+    $localGrant = array_replace($grant, ['id' => bin2hex(random_bytes(24)), 'resource' => Server::resource()]);
     $localRepo = new Repository($store);
     $localServer = Server::authorizationServer($localRepo);
     Server::validateAuthorizationParameters($localParams);
@@ -3799,7 +3810,7 @@ try {
     if ($GLOBALS['oauth_test_db'] instanceof OAuthTestDB) {
         $db = $GLOBALS['oauth_test_db'];
         $expiredOldApproval = array_replace($legacyEditor, [
-            'id' => 'expired-unsupported-retained',
+            'id' => bin2hex(random_bytes(24)),
             'expires' => time() - 60,
         ]);
         $expiredCredential = [

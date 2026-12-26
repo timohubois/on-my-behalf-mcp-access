@@ -231,22 +231,21 @@ final class Server
         if (!$local && !is_ssl()) {
             return false;
         }
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact authority is parsed and compared below, without repairing malformed Host input.
-        $host = wp_unslash($_SERVER['HTTP_HOST'] ?? null);
-        if (
-            ($local && !in_array(wp_unslash($_SERVER['REMOTE_ADDR'] ?? null), ['127.0.0.1', '::1'], true))
-            || !is_string($host)
-            || strpbrk($host, '/?#@') !== false
-            || str_ends_with($host, ':')
-        ) {
+        if ($local && !in_array(wp_unslash($_SERVER['REMOTE_ADDR'] ?? null), ['127.0.0.1', '::1'], true)) {
             return false;
         }
-        $scheme = 'http';
-        if (is_ssl()) {
-            $scheme = 'https';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the exact Host without repairing malformed input.
+        $host = wp_unslash($_SERVER['HTTP_HOST'] ?? null);
+        $origin = self::hostOrigin($host, is_ssl() ? 'https' : 'http');
+        return $origin !== null && $origin === self::urlOrigin($expectedUrl) && self::hasAllowedOrigin();
+    }
+
+    private static function hostOrigin(mixed $host, string $scheme): ?array
+    {
+        if (!is_string($host) || strpbrk($host, '/?#@') !== false || str_ends_with($host, ':')) {
+            return null;
         }
-        return self::urlOrigin($scheme . '://' . $host) === self::urlOrigin($expectedUrl)
-            && self::hasAllowedOrigin();
+        return self::urlOrigin($scheme . '://' . $host);
     }
 
     /** MCP/OAuth API callbacks retain the machine-origin guard. */
@@ -603,12 +602,14 @@ final class Server
     private static function requestEnvironment(): array
     {
         $server = [];
+        // Match Nyholm's precedence. An unused server name can be a virtual-host placeholder.
         $keys = [
-            'REQUEST_METHOD', 'REQUEST_URI', 'REQUEST_SCHEME', 'HTTPS',
-            'HTTP_HOST', 'SERVER_NAME', 'SERVER_PORT', 'SERVER_PROTOCOL',
+            'REQUEST_METHOD', 'REQUEST_URI', 'SERVER_PORT', 'SERVER_PROTOCOL',
+            isset($_SERVER['REQUEST_SCHEME']) ? 'REQUEST_SCHEME' : 'HTTPS',
+            isset($_SERVER['HTTP_HOST']) ? 'HTTP_HOST' : 'SERVER_NAME',
         ];
         foreach ($keys as $key) {
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate framing below, then let Nyholm parse the metadata.
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate each HTTP field without changing its meaning.
             $value = wp_unslash($_SERVER[$key] ?? null);
             if ($value === null) {
                 continue;
@@ -616,8 +617,28 @@ final class Server
             if (!is_string($value) || preg_match('/[\x00-\x1f\x7f]/', $value) !== 0) {
                 throw new \InvalidArgumentException('Invalid OAuth request metadata.');
             }
-            // Parsed OAuth parameters are passed separately; never copy the raw query or proxy hints.
-            $server[$key] = $key === 'REQUEST_URI' ? explode('?', $value, 2)[0] : $value;
+            // The validated OAuth query is passed separately. Only the path belongs in the PSR URI.
+            if ($key === 'REQUEST_URI') {
+                $value = explode('?', $value, 2)[0];
+            }
+            $valid = match ($key) {
+                'REQUEST_METHOD' => in_array($value, ['GET', 'HEAD', 'POST', 'DELETE', 'OPTIONS'], true),
+                'REQUEST_URI' => str_starts_with($value, '/') && strpbrk($value, " #\\") === false,
+                'REQUEST_SCHEME' => in_array($value, ['http', 'https'], true),
+                'HTTPS' => in_array(strtolower($value), ['', 'on', 'off', '1', '0'], true),
+                'HTTP_HOST', 'SERVER_NAME' => self::hostOrigin($value, 'http') !== null,
+                'SERVER_PORT' => preg_match('/^[0-9]{1,5}$/D', $value) === 1 && (int) $value > 0
+                    && (int) $value <= 65535,
+                'SERVER_PROTOCOL' => preg_match('~^HTTP/[0-9](?:\.[0-9])?$~D', $value) === 1,
+            };
+            if (!$valid) {
+                throw new \InvalidArgumentException('Invalid OAuth request metadata.');
+            }
+            if ($key === 'HTTPS') {
+                // WordPress also accepts "1" and "ON"; Nyholm recognizes only "on".
+                $value = in_array(strtolower($value), ['on', '1'], true) ? 'on' : 'off';
+            }
+            $server[$key] = $value;
         }
         $server['REQUEST_METHOD'] ??= 'GET';
         return $server;

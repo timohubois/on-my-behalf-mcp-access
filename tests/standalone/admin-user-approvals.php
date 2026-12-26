@@ -41,6 +41,11 @@ $assert(
     'Only boolean true keeps an eligible principal available.',
 );
 $checkFilter = true;
+adminSeed('grant', array_replace(adminGrant(str_repeat('d', 48), 8), ['revoked' => true]));
+$assert(
+    count(Approvals::readOwnGrants(new Store(), 7)) === 2,
+    'A revoked approval cannot block another account’s applications.',
+);
 $state['read'] = false;
 $assert(
     !UserAccess::isAvailable(get_userdata(8)) && !UserAccess::isAvailable(new \OnMyBehalf\Tests\StandaloneUser(0)),
@@ -59,7 +64,7 @@ $assert(
     'Personal and administrative operations retain separate authority.',
 );
 $target = get_userdata(8);
-$seed = adminGrant('other-user', 8) + ['private_field' => 'hidden fixture metadata'];
+$seed = adminGrant(FOREIGN_GRANT, 8) + ['private_field' => 'hidden fixture metadata'];
 adminSeed('grant', $seed);
 $writes = SelfServiceAdminDB::$writes;
 ob_start();
@@ -67,7 +72,7 @@ $ui->profile($target);
 $profile = ob_get_clean();
 $assert(
     str_contains($profile, 'Editorial &lt;Studio&gt;')
-        && str_contains($profile, 'other-user')
+        && str_contains($profile, FOREIGN_GRANT)
         && !str_contains($profile, '<form')
         && !str_contains($profile, 'hidden fixture')
         && !str_contains($profile, 'https://app.test/callback'),
@@ -105,29 +110,34 @@ $confirmed = $formFields;
 $_POST['target'] = '08';
 $response([$ui, 'revoke'], 400);
 $_POST = $confirmed;
-$_POST['_wpnonce'] = 'wrong';
-$response([$ui, 'revoke'], 403);
+foreach (['wrong', [$confirmed['_wpnonce']], ' ' . $confirmed['_wpnonce']] as $invalid) {
+    $_POST['_wpnonce'] = $invalid;
+    $response([$ui, 'revoke'], 403);
+}
+$_POST = array_replace($confirmed, ['mode' => 'one', 'selection' => "bad\nid"]);
+$response([$ui, 'revoke'], 400);
 $_POST = $confirmed;
 $state['editable_targets'] = [];
 $response([$ui, 'revoke'], 403);
 $state['editable_targets'] = [8];
-adminSeed('grant', adminGrant('added', 8));
+adminSeed('grant', adminGrant(GRANT_C, 8));
 $response([$ui, 'revoke'], 409);
 $assert(
     SelfServiceAdminDB::$writes === $writes,
     'Swapped intent, lost authority and new approval after confirmation leave all rows intact.',
 );
 $store = new Store();
-UserRevocations::revoke(8, 'one', 'added');
+UserRevocations::revoke(8, 'one', GRANT_C);
 $assert(
-    $store->get('grant', 'added')['revoked'] && !$store->get('grant', 'other-user')['revoked'],
+    $store->get('grant', GRANT_C)['revoked'] && !$store->get('grant', FOREIGN_GRANT)['revoked'],
     'One revokes just the selected approval.',
 );
-SelfServiceAdminDB::$rows['grant:alias'] = array_replace(SelfServiceAdminDB::$rows['grant:other-user'], [
-    'id' => 'alias',
+$alias = str_repeat('e', 48);
+SelfServiceAdminDB::$rows['grant:' . $alias] = array_replace(SelfServiceAdminDB::$rows['grant:' . FOREIGN_GRANT], [
+    'id' => $alias,
 ]);
 $response([$ui, 'revoke'], 503);
-unset(SelfServiceAdminDB::$rows['grant:alias']);
+unset(SelfServiceAdminDB::$rows['grant:' . $alias]);
 try {
     $ui->revoke();
     throw new RuntimeException('Expected confirmed profile redirect.');
@@ -139,8 +149,8 @@ try {
     );
 }
 $assert(
-    $store->get('grant', 'other-user') === array_replace($seed, ['revoked' => true])
-        && !$store->get('grant', 'alpha')['revoked'],
+    $store->get('grant', FOREIGN_GRANT) === array_replace($seed, ['revoked' => true])
+        && !$store->get('grant', GRANT_A)['revoked'],
     'All preserves metadata and same-client approvals belonging to other users.',
 );
 $response([$ui, 'revoke'], 409);
@@ -149,11 +159,11 @@ $state['on_transaction'] = static function () use (&$state): void {
 };
 adminSeed('grant', $seed);
 try {
-    UserRevocations::revoke(8, 'one', 'other-user');
+    UserRevocations::revoke(8, 'one', FOREIGN_GRANT);
     throw new RuntimeException('Authority lost while waiting for serialization.');
 } catch (DomainException $error) {
     $assert(
-        $error->getCode() === 403 && !$store->get('grant', 'other-user')['revoked'],
+        $error->getCode() === 403 && !$store->get('grant', FOREIGN_GRANT)['revoked'],
         'Target edit authority is rechecked after acquiring the lock.',
     );
 }
@@ -165,7 +175,7 @@ $state['on_transaction'] = static function (): void {
 };
 $writes = SelfServiceAdminDB::$writes;
 try {
-    Approvals::updateAbilities(7, 'alpha', ['on-my-behalf/update-post'], 'allow');
+    Approvals::updateAbilities(7, GRANT_A, ['on-my-behalf/update-post'], 'allow');
     throw new RuntimeException('Allow unexpectedly succeeded.');
 } catch (InvalidArgumentException) {
     $assert(SelfServiceAdminDB::$writes === $writes, 'Allow rechecks availability inside the transaction.');
@@ -176,7 +186,7 @@ $getArgs = [
     'page' => 'on-my-behalf-access',
     'view' => 'actions',
     'user_id' => '7',
-    'on_my_behalf_connection' => 'alpha',
+    'on_my_behalf_connection' => GRANT_A,
 ];
 $_GET = $getArgs;
 $_REQUEST = $getArgs;
@@ -192,6 +202,6 @@ $assert(
         && !str_contains($editor, 'data-on-my-behalf-row-operation="allow"'),
     'A disabled user sees the saved approval and its Disallow control.',
 );
-$grant = Approvals::updateAbilities(7, 'alpha', ['on-my-behalf/get-posts'], 'disallow');
+$grant = Approvals::updateAbilities(7, GRANT_A, ['on-my-behalf/get-posts'], 'disallow');
 $assert($grant['abilities'] === [], 'A disabled user can still reduce personal approval.');
 echo "Administrative revocation, authority, snapshot and explicit-principal checks passed (standalone doubles).\n";

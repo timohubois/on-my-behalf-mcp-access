@@ -178,7 +178,7 @@ foreach (['', 'tool', 'resource', 'prompt'] as $type) {
     [$page, $html, $x] = $render('abilities', [
         'on_my_behalf_type' => $type,
         'redirect_to' => 'https://evil.invalid',
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
         'on_my_behalf_status' => 'allowed',
     ]);
     $table = (new ReflectionProperty(McpAccess::class, 'table'))->getValue($page);
@@ -327,14 +327,14 @@ $assert(
     'Catalog browsing and denied requests leave complete approval records unchanged.',
 );
 
-$grant = adminGrant('alpha', 7, ['on-my-behalf/get-posts', 'vendor/prompt', 'unavailable/retained']);
+$grant = adminGrant(GRANT_A, 7, ['on-my-behalf/get-posts', 'vendor/prompt', 'unavailable/retained']);
 adminSeed('grant', $grant);
-$other = SelfServiceAdminDB::$rows['grant:beta'];
+$other = SelfServiceAdminDB::$rows['grant:' . GRANT_B];
 $post = [
     'user_id' => '7',
-    'on_my_behalf_connection' => 'alpha',
+    'on_my_behalf_connection' => GRANT_A,
     'on_my_behalf_access_form' => 'actions',
-    'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
+    'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . GRANT_A),
     'on_my_behalf_apply' => '1',
 ];
 $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -370,8 +370,8 @@ foreach (['allow', 'disallow'] as $operation) {
         $expected = array_merge($expected, $otherTypes);
     }
     $assert(
-        (new Store())->get('grant', 'alpha')['abilities'] === $expected
-            && SelfServiceAdminDB::$rows['grant:beta'] === $other,
+        (new Store())->get('grant', GRANT_A)['abilities'] === $expected
+            && SelfServiceAdminDB::$rows['grant:' . GRANT_B] === $other,
         'Changes preserve unsupported and missing legacy IDs and other approvals without approving dependencies.',
     );
 }

@@ -309,7 +309,9 @@ $grant = [
     'expires' => 0,
     'abilities' => ['test/read'],
 ];
-$store->transaction(static function () use ($store, $grant): void {
+$retained = array_replace($grant, ['id' => str_repeat('b', 48)]);
+$store->transaction(static function () use ($store, $grant, $retained): void {
+    $store->put('grant', $retained['id'], $retained);
     $store->put('client', 'retained-client', ['metadata' => 'public registration']);
     $store->put('legacy', 'opaque', ['history' => 'arbitrary'], time() - 60);
     $store->put('grant', $grant['id'], $grant);
@@ -373,6 +375,7 @@ check(
 );
 check(
     $store->get('grant', $grant['id']) === array_replace($grant, ['revoked' => true])
+        && $store->get('grant', $retained['id']) === array_replace($retained, ['revoked' => true])
         && $db->rows['legacy:opaque'] === $rowsBefore['legacy:opaque']
         && $db->rows['client:retained-client'] === $rowsBefore['client:retained-client'],
     'Reset revokes matching supported grants and preserves actual registration and history bytes.',
@@ -406,15 +409,16 @@ check(
     'A fresh connection observes the committed operation after release fails.',
 );
 $beforeAmbiguity = $GLOBALS['test_options'];
+$mismatchedId = str_repeat('c', 48);
 $store->transaction(
-    static fn() => $store->put('grant', 'physical-mismatch', array_replace($grant, ['revoked' => true])),
+    static fn() => $store->put('grant', $mismatchedId, array_replace($grant, ['revoked' => true])),
 );
 errorCode(Setup::reset(reviewed('ready')['binding']), 'restore_required');
 check(
     $GLOBALS['test_options'] === $beforeAmbiguity && Runtime::isReady(),
     'An ambiguous supported physical grant ID is never a reset write target.',
 );
-unset($db->rows['grant:physical-mismatch']);
+unset($db->rows['grant:' . $mismatchedId]);
 $GLOBALS['test_options'][strtoupper(Runtime::SETUP_OPTION)] = 'alias';
 errorCode(Setup::check(), 'unavailable');
 check(!Runtime::isReady(), 'A collation-equivalent option alias cannot supply a trusted setup marker.');

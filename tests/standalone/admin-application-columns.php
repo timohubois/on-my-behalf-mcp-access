@@ -85,7 +85,7 @@ $otherClient = $client;
 $otherClient['id'] = 'client-b';
 $otherClient['redirects'] = ['https://notes.test/second?one=1&two=2', 'http://127.0.0.1:61731/callback'];
 adminSeed('client', $otherClient);
-$beta = adminGrant('beta', 7, ['on-my-behalf/update-post']);
+$beta = adminGrant(GRANT_B, 7, ['on-my-behalf/update-post']);
 $beta['client_id'] = 'client-b';
 adminSeed('grant', $beta);
 $before = SelfServiceAdminDB::$rows;
@@ -129,7 +129,7 @@ $edit = $x->query('.//a', $title($x, 'on-my-behalf/get-posts'))->item(0);
 $args = $query($edit->getAttribute('href'));
 $assert(
     str_contains($read->textContent, 'Editorial <Studio>')
-        && $args['on_my_behalf_connection'] === 'alpha'
+        && $args['on_my_behalf_connection'] === GRANT_A
         && $args['view'] === 'actions'
         && $args['user_id'] === '7'
         && $args['s'] === 'on-my-behalf/get-posts'
@@ -140,7 +140,7 @@ $assert(
 $assert(
     $edit->textContent === 'Manage access'
         && $edit->getAttribute('aria-label') ===
-            'Manage access for Get <posts>: Editorial <Studio> (approval alpha)',
+            'Manage access for Get <posts>: Editorial <Studio> (approval ' . GRANT_A . ')',
     'The uniform management label retains the complete escaped ability, application and approval context.',
 );
 [, $searchPage] = $render('actions', $args);
@@ -176,7 +176,7 @@ $assert(
     $x->query('//tr[@data-on-my-behalf-approval]')->length === 2,
     'Matching names and action counts remain independent own-account rows.',
 );
-foreach (['alpha' => $client, 'beta' => $otherClient] as $reference => $registered) {
+foreach ([GRANT_A => $client, GRANT_B => $otherClient] as $reference => $registered) {
     $row = $x
         ->query('//tr[@id="on-my-behalf-approval-' . $reference . '" and @data-on-my-behalf-approval]')
         ->item(0);
@@ -212,7 +212,7 @@ $assert(
     'Unverified names are escaped and callbacks do not add a disclosure to every row.',
 );
 $assert(
-    !str_contains($html, $client['secret_hash']) && !str_contains($html, 'other-user'),
+    !str_contains($html, $client['secret_hash']) && !str_contains($html, FOREIGN_GRANT),
     'Metadata presentation excludes credentials and foreign approvals.',
 );
 $assert(
@@ -221,7 +221,7 @@ $assert(
     'Unverified callbacks remain text, not external navigation controls.',
 );
 [$reviewHtml, $review] = $render('applications', [
-    'on_my_behalf_connection' => 'beta',
+    'on_my_behalf_connection' => GRANT_B,
     'on_my_behalf_view' => 'revoke',
 ]);
 $assert(
@@ -232,27 +232,27 @@ $assert(
 $assert(
     str_contains($reviewHtml, esc_html($otherClient['redirects'][0]))
         && !str_contains($reviewHtml, esc_html($client['redirects'][0]))
-        && $review->query('//li/p/code[text()="beta"]')->length === 1
+        && $review->query('//li/p/code[text()="' . GRANT_B . '"]')->length === 1
         && $review->query('//details')->length === 0,
     'The same-name approval review exposes only the exact selected approval and its escaped full callbacks ' .
     'without a disclosure.',
 );
-[$editorHtml, $editor] = $render('actions', ['on_my_behalf_connection' => 'beta']);
+[$editorHtml, $editor] = $render('actions', ['on_my_behalf_connection' => GRANT_B]);
 $assert(
     str_contains($editorHtml, esc_html($otherClient['redirects'][0]))
         && !str_contains($editorHtml, esc_html($client['redirects'][0]))
-        && $editor->query('//section/p/code[text()="beta"]')->length === 1
+        && $editor->query('//section/p/code[text()="' . GRANT_B . '"]')->length === 1
         && $editor->query('//details')->length === 0,
     'Manage access exposes the exact reference and full registered callbacks as text.',
 );
 [, $filtered] = $render('applications', ['on_my_behalf_ability' => 'on-my-behalf/get-posts']);
 $assert(
     $filtered->query('//tr[@data-on-my-behalf-approval]')->length === 1
-        && $filtered->query('//tr[@data-on-my-behalf-approval]//p/code[text()="alpha"]')->length === 1,
+        && $filtered->query('//tr[@data-on-my-behalf-approval]//p/code[text()="' . GRANT_A . '"]')->length === 1,
     'Duplicate references remain visible when one same-name approval is filtered out.',
 );
 
-$extra = adminGrant('gamma');
+$extra = adminGrant(GRANT_C);
 $extra['retained_native_field'] = ['keep' => true];
 adminSeed('grant', $extra);
 // A review is no longer a list row. Use core striping and native pagination.
@@ -293,13 +293,13 @@ foreach ([1, 2] as $display) {
     $table->display();
     $checkStripes($dom(ob_get_clean()), 3);
 }
-$oldAddress = adminGrant('old-address');
+$oldAddress = adminGrant(bin2hex(random_bytes(24)));
 $oldAddress['resource'] = 'https://old.example.invalid/wp-json/on-my-behalf/v1/mcp';
 adminSeed('grant', $oldAddress);
-$revoked = adminGrant('revoked');
+$revoked = adminGrant(bin2hex(random_bytes(24)));
 $revoked['revoked'] = true;
 adminSeed('grant', $revoked);
-$unsupported = adminGrant('unsupported');
+$unsupported = adminGrant(bin2hex(random_bytes(24)));
 $unsupported['policy'] = 'legacy-policy';
 adminSeed('grant', $unsupported);
 $client = json_decode(SelfServiceAdminDB::$rows['client:client-a']['data'], true, 512, JSON_THROW_ON_ERROR);
@@ -310,7 +310,7 @@ $client['id'] = 'revoked-client';
 $client['name'] = 'Revoked client is unavailable';
 $client['revoked'] = true;
 adminSeed('client', $client);
-$unavailable = adminGrant('unavailable-client');
+$unavailable = adminGrant(bin2hex(random_bytes(24)));
 $unavailable['client_id'] = $client['id'];
 adminSeed('grant', $unavailable);
 $native = Approvals::readOwnGrants(new Store(), 7);
@@ -371,7 +371,7 @@ foreach ($rows as $row) {
         ->item(0)
         ->getAttribute('value');
     $assert(
-        in_array($reference, ['alpha', 'gamma'], true)
+        in_array($reference, [GRANT_A, GRANT_C], true)
             && $row->getAttribute('id') === 'on-my-behalf-approval-' . $reference
             && $x->query('.//a[text()="Manage access"]', $name)->length === 1
             && $x->query('.//a[text()="Revoke"]', $name)->length === 1,
@@ -381,7 +381,7 @@ foreach ($rows as $row) {
 }
 [$html, $x] = $render('applications', [
     'on_my_behalf_ability' => 'on-my-behalf/get-posts',
-    'on_my_behalf_connection' => 'gamma',
+    'on_my_behalf_connection' => GRANT_C,
     'on_my_behalf_view' => 'revoke',
 ]);
 $assert(
@@ -398,14 +398,14 @@ $assert(
     'Core ignores stale removed-column keys and respects the remaining hidden Registered preference.',
 );
 $assert(
-    $x->query('//tr[@id="on-my-behalf-approval-gamma"]//ul//code')->length === 1
+    $x->query('//tr[@id="on-my-behalf-approval-' . GRANT_C . '"]//ul//code')->length === 1
         && get_user_option($legacyColumns) === ['reference', 'redirects', 'registered'],
     'The primary cell retains origins without resetting native saved preferences.',
 );
 unset($state['meta'][7][$legacyColumns]);
 
 [$html, $x] = $render('applications');
-$oldRow = $x->query('//tr[@id="on-my-behalf-approval-old-address"]')->item(0);
+$oldRow = $x->query('//tr[@id="on-my-behalf-approval-' . $oldAddress['id'] . '"]')->item(0);
 $assert(
     str_contains($oldRow->textContent, 'MCP address changed. Reconnect from your application.')
         && $x->query('.//a[text()="Manage access"]', $oldRow)->length === 0
@@ -416,7 +416,7 @@ $assert(
     $x->query('./td[contains(@class,"column-actions")]/p', $oldRow)->length === 0,
     'An address mismatch does not also masquerade as missing abilities.',
 );
-$unavailableRow = $x->query('//tr[@id="on-my-behalf-approval-unavailable-client"]')->item(0);
+$unavailableRow = $x->query('//tr[@id="on-my-behalf-approval-' . $unavailable['id'] . '"]')->item(0);
 $assert(
     str_contains($unavailableRow->textContent, 'Application unavailable')
         && $x->query(
@@ -426,10 +426,10 @@ $assert(
     'An unavailable registration has one explanation, without exposing invalid addresses or a misleading ' .
     'ability count.',
 );
-$missing = adminGrant('missing-abilities', 7, ['on-my-behalf/get-posts', 'removed/one', 'removed/two']);
+$missing = adminGrant(bin2hex(random_bytes(24)), 7, ['on-my-behalf/get-posts', 'removed/one', 'removed/two']);
 adminSeed('grant', $missing);
 [$html, $x] = $render('applications');
-$missingRow = $x->query('//tr[@id="on-my-behalf-approval-missing-abilities"]')->item(0);
+$missingRow = $x->query('//tr[@id="on-my-behalf-approval-' . $missing['id'] . '"]')->item(0);
 $assert(
     $x->query('./td[contains(@class,"column-actions")]', $missingRow)->item(0)->firstChild->textContent ===
         '3 abilities'
@@ -442,7 +442,7 @@ adminSeed('grant', $missing);
 [$html, $x] = $render('applications');
 $assert(
     $x
-        ->query('//tr[@id="on-my-behalf-approval-missing-abilities"]/td[contains(@class,"column-actions")]/p')
+        ->query('//tr[@id="on-my-behalf-approval-' . $missing['id'] . '"]/td[contains(@class,"column-actions")]/p')
         ->item(0)->textContent === '1 no longer available',
     'A single missing ability uses the same translated count contract.',
 );
@@ -450,7 +450,7 @@ $missing['abilities'] = [];
 adminSeed('grant', $missing);
 [$html, $x] = $render('applications');
 $emptyCount = $x
-    ->query('//tr[@id="on-my-behalf-approval-missing-abilities"]/td[contains(@class,"column-actions")]')
+    ->query('//tr[@id="on-my-behalf-approval-' . $missing['id'] . '"]/td[contains(@class,"column-actions")]')
     ->item(0);
 $assert(
     $emptyCount->textContent === '0 abilities' && $x->query('./p', $emptyCount)->length === 0,
@@ -472,9 +472,9 @@ $assert(
     'Unsupported transport likewise does not turn approved abilities into a false unavailable count.',
 );
 $state['ssl'] = true;
-unset(SelfServiceAdminDB::$rows['grant:missing-abilities']);
+unset(SelfServiceAdminDB::$rows['grant:' . $missing['id']]);
 
-[$html, $x] = $render('actions', ['on_my_behalf_connection' => 'gamma']);
+[$html, $x] = $render('actions', ['on_my_behalf_connection' => GRANT_C]);
 $back = $x->query('//a[normalize-space(text())="Back to Applications"]')->item(0);
 $assert(
     $query($back->getAttribute('href')) === [
@@ -514,7 +514,7 @@ $assert(
     'The editor has an accessible section name without a duplicate heading.',
 );
 update_user_meta(7, $legacyColumns, ['namespace', 'category']);
-[, $x] = $render('actions', ['on_my_behalf_connection' => 'gamma']);
+[, $x] = $render('actions', ['on_my_behalf_connection' => GRANT_C]);
 $assert(
     $x->query('//thead/tr/th[@id="category" and contains(@class,"hidden")]')->length === 0
         && $x->query('//*[contains(@class,"column-namespace")]')->length === 0
@@ -561,7 +561,7 @@ $assert(
     $x->query('//thead/tr/th[@id="category" and contains(@class,"hidden")]')->length === 1,
     'Returning to Abilities reopens its independently saved Category preference.',
 );
-[, $x] = $render('actions', ['on_my_behalf_connection' => 'gamma']);
+[, $x] = $render('actions', ['on_my_behalf_connection' => GRANT_C]);
 $assert(
     get_current_screen()->id === 'profile_page_on-my-behalf-access-actions',
     'The application editor owns its own native screen rather than the catalog column set.',
@@ -573,7 +573,7 @@ $assert(
         && $x->query('//thead/tr/th[@id="description" and not(contains(@class,"hidden"))]')->length === 1,
     'Saving editor columns cannot overwrite catalog columns.',
 );
-[, $x] = $render('actions', ['on_my_behalf_connection' => 'alpha']);
+[, $x] = $render('actions', ['on_my_behalf_connection' => GRANT_A]);
 $assert(
     $x->query('//thead/tr/th[@id="description" and contains(@class,"hidden")]')->length === 1
         && $x->query('//thead/tr/th[@id="category" and not(contains(@class,"hidden"))]')->length === 1
@@ -585,7 +585,7 @@ $saveColumns($x, []);
 $saveColumns($x, []);
 update_user_meta(7, $legacyColumns, ['namespace', 'category', 'description', 'registered']);
 foreach (['abilities', 'actions'] as $view) {
-    [, $x] = $render($view, ['on_my_behalf_connection' => 'alpha']);
+    [, $x] = $render($view, ['on_my_behalf_connection' => GRANT_A]);
     $assert(
         $x->query('//thead/tr/th[contains(@class,"hidden")]')->length === 0,
         'An explicitly saved empty native preference never falls back to legacy hidden columns: ' . $view,
@@ -608,7 +608,7 @@ unset(
 );
 
 foreach (['abilities', 'applications', 'actions'] as $view) {
-    [$html, $x] = $render($view, ['on_my_behalf_connection' => 'alpha', 's' => '<Test> & café']);
+    [$html, $x] = $render($view, ['on_my_behalf_connection' => GRANT_A, 's' => '<Test> & café']);
     $subtitle = $x->query('//h1/following-sibling::span[@class="subtitle"]/strong')->item(0);
     $assert(
         $subtitle !== null
@@ -625,7 +625,7 @@ $assert(
 );
 
 [$html, $x] = $render('actions', [
-    'on_my_behalf_connection' => 'missing',
+    'on_my_behalf_connection' => bin2hex(random_bytes(24)),
     'redirect_to' => 'https://evil.test',
     'action' => 'revoke',
 ]);
@@ -640,7 +640,7 @@ SelfServiceAdminDB::$rows = array_filter(SelfServiceAdminDB::$rows, static funct
         return true;
     }
     $grant = json_decode($row['data'], true, 512, JSON_THROW_ON_ERROR);
-    return !in_array($grant['id'], ['alpha', 'beta', 'gamma'], true);
+    return !in_array($grant['id'], [GRANT_A, GRANT_B, GRANT_C], true);
 });
 [$html, $x] = $render();
 $links = $x->query('//a[text()="Connection setup"]');
@@ -655,7 +655,7 @@ $assert(
     'Foreign, revoked, unsupported, unavailable-client and old-resource records cannot falsely offer an ' .
     'available approval; registration alone leads to Setup.',
 );
-$empty = adminGrant('empty-approval');
+$empty = adminGrant(bin2hex(random_bytes(24)));
 $empty['abilities'] = [];
 adminSeed('grant', $empty);
 [$html, $x] = $render();
@@ -704,7 +704,7 @@ $assert(
 );
 $state['ready'] = true;
 SelfServiceAdminDB::$table = true;
-SelfServiceAdminDB::$rows['grant:alpha']['data'] = '{';
+SelfServiceAdminDB::$rows['grant:' . GRANT_A]['data'] = '{';
 [$html, $x] = $render();
 $assert(
     $x->query('//tr[@data-on-my-behalf-action]')->length === count(OnMyBehalf\Utils\AbilityAccess::catalog())

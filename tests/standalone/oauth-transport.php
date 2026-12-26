@@ -328,7 +328,7 @@ $assert(
     'Transport policy, notices and rejected requests never load keys, provision or write.',
 );
 $configure();
-$localGrant = adminGrant('local-action-approval');
+$localGrant = adminGrant(GRANT_C);
 adminSeed('grant', $localGrant);
 $changed = OnMyBehalf\OAuth\Approvals::updateAbilities(7, $localGrant['id'], ['on-my-behalf/update-post'], 'allow');
 $assert(
@@ -356,6 +356,8 @@ $_SERVER = [
     'REQUEST_SCHEME' => 'https',
     'SERVER_PROTOCOL' => 'HTTP/2.0',
     'REQUEST_URI' => '/index.php?unvalidated=raw',
+    'SERVER_NAME' => '_',
+    'HTTPS' => 'off',
     'QUERY_STRING' => 'unvalidated=raw',
     'HTTP_X_FORWARDED_PROTO' => 'http',
     'HTTP_X_FIXTURE_HEADER' => 'not part of OAuth',
@@ -384,6 +386,46 @@ $assert(
         && $request->getHeader('Authorization') === [$authorization]
         && !$request->hasHeader('Cookie') && !$request->hasHeader('X-Fixture-Header'),
     'Only Authorization crosses the header boundary and opaque OAuth parameters remain exact.',
+);
+foreach (
+    [
+        ['REQUEST_METHOD', 'POST '],
+        ['REQUEST_URI', 'relative/path'],
+        ['REQUEST_URI', '/bad path'],
+        ['REQUEST_URI', "/bad\npath"],
+        ['REQUEST_SCHEME', 'ftp'],
+        ['HTTPS', 'maybe'],
+        ['HTTP_HOST', 'site.test/path'],
+        ['HTTP_HOST', ['site.test']],
+        ['SERVER_NAME', 'site.test?query'],
+        ['SERVER_PORT', '8443extra'],
+        ['SERVER_PORT', '65536'],
+        ['SERVER_PORT', '0'],
+        ['SERVER_PROTOCOL', '2.0'],
+    ] as [$field, $invalid]
+) {
+    $_SERVER = [$field => $invalid];
+    try {
+        Server::request();
+        throw new RuntimeException('Unexpected acceptance of malformed ' . $field);
+    } catch (InvalidArgumentException $error) {
+        $assert(
+            $error->getMessage() === 'Invalid OAuth request metadata.',
+            'Reject invalid ' . $field . ' before constructing the PSR request.',
+        );
+    }
+}
+$_SERVER = [
+    'HTTPS' => '1',
+    'SERVER_NAME' => 'site.test',
+    'SERVER_PORT' => '8443',
+    'REQUEST_URI' => '/site/a%2Bb?discard=1',
+    'SERVER_PROTOCOL' => 'HTTP/1.1',
+];
+$request = Server::request();
+$assert(
+    (string) $request->getUri() === 'https://site.test:8443/site/a%2Bb' && $request->getMethod() === 'GET',
+    'SAPI fallbacks retain a valid encoded path and explicit port, but not the raw query.',
 );
 $_SERVER = $previousServer;
 // Forwarded Apache credentials must pass the same checks when reading the request from SAPI.

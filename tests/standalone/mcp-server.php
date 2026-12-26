@@ -651,7 +651,7 @@ $native = $state['catalog'][0];
 $sentinel = new stdClass();
 $nativeError = new WP_Error();
 $connection = [
-    'id' => 'grant-1',
+    'id' => str_repeat('a', 48),
     'user_id' => 7,
     'client_id' => 'client-1',
     'resource' => OAuthContext::resource(),
@@ -749,6 +749,7 @@ foreach (
         ['user_id' => 8],
         ['resource' => 'https://other.invalid'],
         ['id' => ''],
+        ['id' => str_repeat('A', 48)],
         ['client_id' => ''],
         ['abilities' => ['bad' => 'on-my-behalf/get-posts']],
         ['abilities' => [true]],

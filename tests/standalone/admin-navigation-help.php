@@ -42,7 +42,7 @@ foreach ([false, true] as $administrator) {
             $getArgs['view'] = $view;
         }
         if ($view === 'actions') {
-            $getArgs['on_my_behalf_connection'] = 'alpha';
+            $getArgs['on_my_behalf_connection'] = GRANT_A;
         }
         $_POST = [];
         $_GET = $getArgs;

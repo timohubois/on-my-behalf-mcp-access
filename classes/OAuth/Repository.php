@@ -237,9 +237,7 @@ final class Repository implements
     private function validCredential(array $row): bool
     {
         if (
-            !is_string($row['grant_id'] ?? null)
-            || $row['grant_id'] === ''
-            || strlen($row['grant_id']) > 128
+            !Grant::isValidId($row['grant_id'] ?? null)
             || (array_key_exists('identity', $row) && $row['identity'] !== $this->identity)
             || !is_bool($row['used'] ?? null)
             || !is_int($row['expires'] ?? null)

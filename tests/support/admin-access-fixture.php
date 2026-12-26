@@ -709,7 +709,13 @@ function adminSeed(string $kind, array $row): void
         'expires' => $row['expires'] ?? 0,
     ];
 }
-function adminGrant(string $id = 'alpha', int $uid = 7, array $abilities = ['on-my-behalf/get-posts']): array
+// Stable approval IDs for ordering, links and form submissions across fixture processes.
+const GRANT_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const GRANT_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const GRANT_C = 'cccccccccccccccccccccccccccccccccccccccccccccccc';
+const FOREIGN_GRANT = 'ffffffffffffffffffffffffffffffffffffffffffffffff';
+
+function adminGrant(string $id = GRANT_A, int $uid = 7, array $abilities = ['on-my-behalf/get-posts']): array
 {
     return [
         'id' => $id,
@@ -732,8 +738,8 @@ adminSeed('client', [
     'owner_id' => 7,
 ]);
 adminSeed('grant', adminGrant());
-adminSeed('grant', adminGrant('beta', 7, ['on-my-behalf/update-post']));
-adminSeed('grant', adminGrant('other-user', 8));
+adminSeed('grant', adminGrant(GRANT_B, 7, ['on-my-behalf/update-post']));
+adminSeed('grant', adminGrant(FOREIGN_GRANT, 8));
 $state['catalog'] = [
     standaloneAbility('on-my-behalf/get-posts', ['label' => 'Get <posts>']),
     standaloneAbility('on-my-behalf/update-post'),

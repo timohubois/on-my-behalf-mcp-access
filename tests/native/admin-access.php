@@ -161,6 +161,7 @@ $abilityRow = static fn(string $id): string => '//tr[@data-on-my-behalf-id="' . 
 
 $suffix = strtolower(wp_generate_password(8, false));
 $prefix = 'native-admin-' . $suffix;
+$grantPrefix = bin2hex(random_bytes(23));
 $users = [];
 $records = [];
 $makeUser = static function (string $role) use ($prefix, &$users, $assert): int {
@@ -174,9 +175,10 @@ $makeUser = static function (string $role) use ($prefix, &$users, $assert): int 
     $users[] = $id;
     return $id;
 };
-$seed = static function (string $kind, array $record) use ($store, &$records, $prefix, $assert): void {
+$seed = static function (string $kind, array $record) use ($store, &$records, $prefix, $grantPrefix, $assert): void {
     $id = $record['id'];
-    $assert(str_starts_with($id, $prefix . '-'), 'Write only an owned admin fixture record.');
+    $ownedPrefix = $kind === 'grant' ? $grantPrefix : $prefix . '-';
+    $assert(str_starts_with($id, $ownedPrefix), 'Write only an owned admin fixture record.');
     $store->transaction(static function () use ($store, $kind, $id, $record, &$records, $assert): void {
         if (!isset($records[$kind][$id])) {
             $assert(!$store->hasRecord($kind, $id), 'Never replace preexisting OAuth records.');
@@ -414,19 +416,19 @@ try {
             'A retired submission cannot alter connection records or setup: ' . $operation,
         );
     }
-    $makeGrant = static fn(string $name, int $user, array $allowed): array => [
-        'id' => $prefix . '-' . $name, 'user_id' => $user, 'client_id' => $client['id'],
+    $makeGrant = static fn(int $index, int $user, array $allowed): array => [
+        'id' => $grantPrefix . sprintf('%02x', $index), 'user_id' => $user, 'client_id' => $client['id'],
         'resource' => Server::resource(), 'policy' => 'self-service', 'expires' => 0, 'revoked' => false,
         'abilities' => $allowed, 'fixture_internal' => 'private record marker',
     ];
-    $alpha = $makeGrant('alpha', $editor, [$upload, $unreviewed]) + ['label' => $application];
-    $beta = array_replace($makeGrant('beta', $editor, [$upload, $resource]), ['client_id' => $clientB['id']]);
-    $empty = $makeGrant('empty', $editor, []) + ['label' => 'Laptop <fixture>'];
-    $old = array_replace($makeGrant('old', $editor, [$upload]), ['resource' => 'https://old.example.test/mcp']);
-    $missing = array_replace($makeGrant('missing', $editor, [$upload]), ['client_id' => $prefix . '-missing-client']);
-    $legacy = array_replace($makeGrant('legacy', $editor, [$upload]), ['policy' => 'legacy']);
-    $foreign = $makeGrant('foreign', $other, [$upload]);
-    $foreignTwo = $makeGrant('foreign-two', $other, [$resource]);
+    $alpha = $makeGrant(1, $editor, [$upload, $unreviewed]) + ['label' => $application];
+    $beta = array_replace($makeGrant(2, $editor, [$upload, $resource]), ['client_id' => $clientB['id']]);
+    $empty = $makeGrant(3, $editor, []) + ['label' => 'Laptop <fixture>'];
+    $old = array_replace($makeGrant(4, $editor, [$upload]), ['resource' => 'https://old.example.test/mcp']);
+    $missing = array_replace($makeGrant(5, $editor, [$upload]), ['client_id' => $prefix . '-missing-client']);
+    $legacy = array_replace($makeGrant(6, $editor, [$upload]), ['policy' => 'legacy']);
+    $foreign = $makeGrant(7, $other, [$upload]);
+    $foreignTwo = $makeGrant(8, $other, [$resource]);
     foreach ([$alpha, $beta, $empty, $old, $missing, $legacy, $foreign, $foreignTwo] as $grant) {
         $seed('grant', $grant);
     }
@@ -568,12 +570,6 @@ try {
             'Native sorting, pagination and approval status links keep plus and ampersand in the same search term.',
         );
     }
-    $legacyId = 'legacy+approval&key=value';
-    $assert(
-        ($args(McpAccess::url($editor, 'actions', ['on_my_behalf_connection' => $legacyId]))
-            ['on_my_behalf_connection'] ?? null) === $legacyId,
-        'A legacy approval ID remains one exact query parameter.',
-    );
     [$outsideEditor] = $open($view + ['s' => $unreviewed]);
     $assert(
         $outsideEditor->query($abilityRow($unreviewed))->length === 0
@@ -716,6 +712,7 @@ try {
     foreach (
         [
             [array_replace($allow, ['on_my_behalf_connection' => $b]), 403],
+            [array_replace($allow, ['on_my_behalf_access_nonce' => ' ' . $allow['on_my_behalf_access_nonce']]), 403],
             [array_replace($allow, ['on_my_behalf_selected_actions' => [$unreviewed]]), 400],
             [$allow + ['filter_action' => 'Filter'], 400],
         ] as [$post, $status]
@@ -935,6 +932,7 @@ try {
         'on_my_behalf_selected_approvals' => [$a, $b],
     ];
     $filterPost = $bulk;
+    $filterPost['s'] = 'Editorial + R&D';
     unset($filterPost['bulk_action']);
     $filterPost += ['filter_action' => 'Filter', 'on_my_behalf_ability' => $resource, 'paged' => '3'];
     [, , $response] = $open(['view' => 'applications'], $filterPost);
@@ -942,7 +940,8 @@ try {
         $response['status'] === 302
             && $args($response['location']) === [
                 'page' => $slug, 'user_id' => (string) $editor, 'view' => 'applications',
-                'orderby' => 'application', 'order' => 'asc', 'on_my_behalf_ability' => $resource, 's' => 'Editorial',
+                'orderby' => 'application', 'order' => 'asc', 'on_my_behalf_ability' => $resource,
+                's' => $filterPost['s'],
             ] && $store->retainedRows() === $beforeConsent,
         'Filter with checked rows and selected Revoke resets paging without writing.',
     );
@@ -1031,7 +1030,7 @@ try {
         $response['status'] === 200 && $allConfirm['mode'] === 'all' && strlen($allConfirm['selection']) === 64,
         'Revoke all reviews a snapshot of the current target selections.',
     );
-    $new = $makeGrant('later', $other, []);
+    $new = $makeGrant(9, $other, []);
     $seed('grant', $new);
     $beforeStale = $store->retainedRows();
     $response = $adminPost($userRevoke, [], $allConfirm);

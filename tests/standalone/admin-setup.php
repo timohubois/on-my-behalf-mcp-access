@@ -344,9 +344,9 @@ foreach (['POST', 'PUT'] as $method) {
     $getArgs = ['page' => 'on-my-behalf-access', 'user_id' => '7', 'view' => 'setup'];
     $formFields = [
         'user_id' => '7',
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
         'on_my_behalf_access_form' => 'actions',
-        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
+        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . GRANT_A),
         'on_my_behalf_apply' => '1',
         'action' => 'allow',
         'on_my_behalf_selected_actions' => ['on-my-behalf/update-post'],
@@ -478,7 +478,17 @@ $denied(
     fn() => $render([], array_replace($form('review_reset'), ['operation' => 'reset', 'binding' => $binding])),
     403,
 );
+foreach (['initialize', 'reset'] as $operation) {
+    foreach ([str_repeat('a', 63), str_repeat('0', 65), str_repeat('A', 64), $binding . "\n"] as $invalid) {
+        $denied(fn() => $render([], $form($operation, $invalid)), 400);
+    }
+}
+$denied(fn() => $render([], $form('review_reset', $binding)), 400);
 $denied(fn() => $render([], $form('reset', str_repeat('0', 64))), 409);
+$reviewPost = $form('review_reset');
+foreach ([[$reviewPost['_wpnonce']], ' ' . $reviewPost['_wpnonce']] as $invalid) {
+    $denied(fn() => $render([], array_replace($reviewPost, ['_wpnonce' => $invalid])), 403);
+}
 $denied(fn() => $render(['noheader' => '1'], $form('review_reset')), 400);
 $denied(fn() => $render([], array_replace($form('review_reset'), ['_wpnonce' => 'invalid'])), 403);
 $denied(fn() => $render([], $form('check')), 400);

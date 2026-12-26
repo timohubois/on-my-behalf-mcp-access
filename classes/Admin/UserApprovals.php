@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OnMyBehalf\Admin;
 
+use OnMyBehalf\OAuth\Grant;
 use OnMyBehalf\OAuth\UserRevocations;
 use DomainException;
 use Throwable;
@@ -213,22 +214,19 @@ final class UserApprovals
         if (
             ($post['action'] ?? null) !== self::REVOKE
             || ($post['confirm'] ?? null) !== '1'
-            || !is_string($selection)
-            || $selection === ''
-            || strlen($selection) > 128
+            || ($mode === 'one' && !Grant::isValidId($selection))
+            || ($mode === 'all' && (!is_string($selection) || !preg_match('/^[a-f0-9]{64}$/D', $selection)))
         ) {
-            wp_die(esc_html__('Invalid approval selection.', 'on-my-behalf-mcp-access'), '', [
-                'response' => 400,
-            ]);
-        }
-        if ($mode === 'all' && !preg_match('/^[a-f0-9]{64}$/D', $selection)) {
             wp_die(esc_html__('Invalid approval selection.', 'on-my-behalf-mcp-access'), '', [
                 'response' => 400,
             ]);
         }
         $rawNonce = $post['_wpnonce'] ?? null;
         $nonce = is_string($rawNonce) ? sanitize_text_field($rawNonce) : '';
-        if ($nonce !== $rawNonce || !wp_verify_nonce($nonce, self::REVOKE . "_{$target}_{$mode}_{$selection}")) {
+        if (
+            $nonce === '' || $nonce !== $rawNonce
+            || !wp_verify_nonce($nonce, self::REVOKE . "_{$target}_{$mode}_{$selection}")
+        ) {
             wp_die(esc_html__('Review the selection again before revoking.', 'on-my-behalf-mcp-access'), '', [
                 'response' => 403,
             ]);

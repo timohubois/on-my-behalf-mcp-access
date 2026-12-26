@@ -591,8 +591,7 @@ final class Store
                 && is_string($data['session'] ?? null),
             'code', 'token', 'refresh' => preg_match('/^[a-f0-9]{80}$/D', $id) === 1
                 && is_bool($data['used'] ?? null)
-                && is_string($data['grant_id'] ?? null)
-                && preg_match('/^[a-f0-9]{48}$/D', $data['grant_id']) === 1,
+                && Grant::isValidId($data['grant_id'] ?? null),
             default => false,
         };
     }

@@ -47,9 +47,9 @@ final class Settings
         ] + $links;
     }
 
-    public static function url(): string
+    public static function url(array $query = []): string
     {
-        return McpAccess::url(get_current_user_id(), 'setup');
+        return McpAccess::url(get_current_user_id(), 'setup', $query);
     }
 
     /** Native secondary navigation for the current user's MCP Access screen. */
@@ -433,14 +433,16 @@ final class Settings
             || ($post['confirm'] ?? null) !== '1'
             || !in_array($operation, ['initialize', 'review_reset', 'reset'], true)
             || !is_string($binding)
-            || strlen($binding) > 256
-            || ($operation === 'review_reset') !== ($binding === '')
+            || ($operation === 'review_reset' ? $binding !== '' : !preg_match('/^[a-f0-9]{64}$/D', $binding))
         ) {
             wp_die(esc_html__('Invalid setup action.', 'on-my-behalf-mcp-access'), '', ['response' => 400]);
         }
         $rawNonce = $post['_wpnonce'] ?? null;
         $nonce = is_string($rawNonce) ? sanitize_text_field($rawNonce) : '';
-        if ($nonce !== $rawNonce || !wp_verify_nonce($nonce, self::MAINTENANCE . "_{$operation}_{$binding}")) {
+        if (
+            $nonce === '' || $nonce !== $rawNonce
+            || !wp_verify_nonce($nonce, self::MAINTENANCE . "_{$operation}_{$binding}")
+        ) {
             wp_die(esc_html__('Review Setup again before continuing.', 'on-my-behalf-mcp-access'), '', [
                 'response' => 403,
             ]);
@@ -489,7 +491,7 @@ final class Settings
                 ['response' => (int) $status],
             );
         }
-        wp_safe_redirect(add_query_arg('mcp_setup_result', $operation, self::url()), 303);
+        wp_safe_redirect(self::url(['mcp_setup_result' => $operation]), 303);
         exit;
     }
 

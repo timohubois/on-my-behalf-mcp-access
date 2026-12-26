@@ -30,7 +30,7 @@ $render = static function (string $view = 'applications', array $query = []): st
         $getArgs['view'] = $view;
     }
     if ($view === 'actions') {
-        $getArgs += ['on_my_behalf_connection' => 'alpha'];
+        $getArgs += ['on_my_behalf_connection' => GRANT_A];
     }
     $_GET = $getArgs;
     $_REQUEST = $getArgs;
@@ -45,9 +45,9 @@ $render = static function (string $view = 'applications', array $query = []): st
 };
 $valid = [
     'user_id' => '7',
-    'on_my_behalf_connection' => 'alpha',
+    'on_my_behalf_connection' => GRANT_A,
     'on_my_behalf_access_form' => 'actions',
-    'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
+    'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . GRANT_A),
     'on_my_behalf_apply' => '1',
     'action' => 'allow',
     'on_my_behalf_selected_actions' => ['on-my-behalf/update-post'],
@@ -69,7 +69,7 @@ if (($argv[1] ?? '') === '--page-post') {
         'page' => 'on-my-behalf-access',
         'user_id' => '7',
         'view' => 'actions',
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
     ];
     $_POST = $formFields;
     $_REQUEST = $formFields;
@@ -151,9 +151,10 @@ foreach ($rowButtons as $button) {
         'Row buttons submit the explicit inverse operation through their own POST forms.',
     );
     $assert(
-        $ax->query('.//input[@name="on_my_behalf_connection" and @value="alpha"]', $form)->length === 1
+        $ax->query('.//input[@name="on_my_behalf_connection" and @value="' . GRANT_A . '"]', $form)->length === 1
             && $ax->query(
-                './/input[@name="on_my_behalf_access_nonce" and @value="nonce-on_my_behalf_application_7_alpha"]',
+                './/input[@name="on_my_behalf_access_nonce" and @value="' .
+                    wp_create_nonce('on_my_behalf_application_7_' . GRANT_A) . '"]',
                 $form,
             )->length === 1,
         'Every row carries the exact application-bound nonce and ID.',
@@ -177,7 +178,7 @@ foreach ($ax->query('//ul[@class="subsubsub"]//a | //thead//a') as $link) {
     $args = $query($link->getAttribute('href'));
     $assert(
         $args['view'] === 'actions'
-            && $args['on_my_behalf_connection'] === 'alpha'
+            && $args['on_my_behalf_connection'] === GRANT_A
             && $args['user_id'] === '7',
         'Native list navigation remains bound to this application.',
     );
@@ -186,19 +187,21 @@ $remove = array_replace($valid, [
     'action' => 'disallow',
     'on_my_behalf_selected_actions' => ['on-my-behalf/get-posts'],
 ]);
-adminSeed('grant', adminGrant('alpha', 7, ['retired/unavailable', 'on-my-behalf/update-post']));
+adminSeed('grant', adminGrant(GRANT_A, 7, ['retired/unavailable', 'on-my-behalf/update-post']));
 foreach (
     [
         ['user_id' => '8'],
         ['user_id' => ['7']],
         ['on_my_behalf_connection' => null],
-        ['on_my_behalf_connection' => ['alpha']],
+        ['on_my_behalf_connection' => [GRANT_A]],
         [
-            'on_my_behalf_connection' => 'other-user',
-            'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_other-user'),
+            'on_my_behalf_connection' => FOREIGN_GRANT,
+            'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . FOREIGN_GRANT),
         ],
         ['on_my_behalf_access_nonce' => 'wrong'],
-        ['on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_beta')],
+        ['on_my_behalf_access_nonce' => [$valid['on_my_behalf_access_nonce']]],
+        ['on_my_behalf_access_nonce' => $valid['on_my_behalf_access_nonce'] . ' '],
+        ['on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . GRANT_B)],
         ['on_my_behalf_access_form' => 'connections'],
         ['on_my_behalf_access_enabled' => '1'],
         ['on_my_behalf_selected_actions' => null],
@@ -228,6 +231,21 @@ foreach (
         'Invalid target, intent, shape, selected IDs or conflicting operation fails before writes.',
     );
 }
+foreach (
+    [
+        'bad id', 'bad<id>', "bad\0id", "bad\nid", str_repeat('x', 129),
+        str_repeat('a', 47), str_repeat('a', 49), strtoupper(GRANT_A), str_repeat('g', 48), GRANT_A . "\n",
+    ] as $invalidId
+) {
+    $reply = $update(array_replace($valid, [
+        'on_my_behalf_connection' => $invalidId,
+        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . $invalidId),
+    ]));
+    $assert(
+        is_wp_error($reply) && $reply->get_error_data()['status'] === 403 && SelfServiceAdminDB::$writes === $writes,
+        'Malformed approval IDs fail authorization rather than becoming storage lookups.',
+    );
+}
 foreach (['GET', 'PUT', 'DELETE'] as $method) {
     $writes = SelfServiceAdminDB::$writes;
     $reply = $update($valid, $method);
@@ -243,8 +261,8 @@ $state['edit_users'] = true;
 $reply = $update(
     array_replace($valid, [
         'user_id' => '8',
-        'on_my_behalf_connection' => 'other-user',
-        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_8_other-user'),
+        'on_my_behalf_connection' => FOREIGN_GRANT,
+        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_8_' . FOREIGN_GRANT),
     ]),
 );
 $assert(
@@ -343,11 +361,11 @@ $assert(
         && SelfServiceAdminDB::$rows === $rows,
     'Unconfirmed read-back blocks optimistic success and does not replay the write.',
 );
-$legacy = adminGrant('legacy');
+$legacy = adminGrant(str_repeat('d', 48));
 unset($legacy['policy']);
 $legacy['expires'] = time() + 7200;
 adminSeed('grant', $legacy);
-$legacyPage = $dom($render('actions', ['on_my_behalf_connection' => 'legacy']));
+$legacyPage = $dom($render('actions', ['on_my_behalf_connection' => $legacy['id']]));
 $assert(
     $legacyPage->query('//table')->length === 0
         && $legacyPage->query('//form[@data-on-my-behalf-row-form]')->length === 0
@@ -356,19 +374,18 @@ $assert(
 );
 $reply = $update(
     array_replace($valid, [
-        'on_my_behalf_connection' => 'legacy',
-        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_legacy'),
+        'on_my_behalf_connection' => $legacy['id'],
+        'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . $legacy['id']),
     ]),
 );
 $assert(
-    is_wp_error($reply) && json_decode(SelfServiceAdminDB::$rows['grant:legacy']['data'], true) === $legacy,
+    is_wp_error($reply) && json_decode(SelfServiceAdminDB::$rows['grant:' . $legacy['id']]['data'], true) === $legacy,
     'An old record cannot be edited or silently migrated.',
 );
-$unsupportedList = $render();
+$unsupportedList = $dom($render());
 $assert(
-    !str_contains($unsupportedList, 'on-my-behalf-revoke-legacy')
-        && !str_contains($unsupportedList, 'on-my-behalf-edit-legacy')
-        && str_contains($unsupportedList, 'Editorial'),
+    $unsupportedList->query('//tr[@id="on-my-behalf-approval-' . $legacy['id'] . '"]')->length === 0
+        && $unsupportedList->query('//tr[@id="on-my-behalf-approval-' . GRANT_A . '"]')->length === 1,
     'Unsupported records are not current approvals and do not hide valid owned records.',
 );
 $navigation = $valid;
@@ -392,7 +409,7 @@ $assert(
             'page' => 'on-my-behalf-access',
             'user_id' => '7',
             'view' => 'actions',
-            'on_my_behalf_connection' => 'alpha',
+            'on_my_behalf_connection' => GRANT_A,
             's' => 'on-my-behalf/get-posts',
         ],
     'Ordinary filter POST redirects to bounded own-app GET without policy writes.',
@@ -455,17 +472,17 @@ try {
                 'page' => 'on-my-behalf-access',
                 'user_id' => '7',
                 'view' => 'actions',
-                'on_my_behalf_connection' => 'alpha',
+                'on_my_behalf_connection' => GRANT_A,
             ],
         'Uncertain native save offers a read-only return to the exact approval.',
     );
 } finally {
     SelfServiceAdminDB::$failWrite = false;
 }
-$original = SelfServiceAdminDB::$rows['grant:alpha'];
-SelfServiceAdminDB::$rows['grant:alpha']['data'] = '{invalid';
+$original = SelfServiceAdminDB::$rows['grant:' . GRANT_A];
+SelfServiceAdminDB::$rows['grant:' . GRANT_A]['data'] = '{invalid';
 $badData = $render();
-SelfServiceAdminDB::$rows['grant:alpha'] = $original;
+SelfServiceAdminDB::$rows['grant:' . GRANT_A] = $original;
 $assert(
     str_contains($badData, 'Saved application connection data is invalid')
         && !str_contains($badData, 'No applications approved yet')
@@ -484,7 +501,7 @@ $assert(
     'Only declared capability minima, not tool names or callback predictions, narrow a personal approval.',
 );
 $state['edit_posts'] = false;
-adminSeed('grant', adminGrant('alpha', 7, ['on-my-behalf/get-posts', 'retired/unavailable']));
+adminSeed('grant', adminGrant(GRANT_A, 7, ['on-my-behalf/get-posts', 'retired/unavailable']));
 $before = SelfServiceAdminDB::$rows;
 $x = $dom($render('actions'));
 $savedRow = $x->query('//tr[@data-on-my-behalf-id="on-my-behalf/get-posts"]')->item(0);
@@ -530,7 +547,7 @@ $assert(
 );
 $x = $dom($render());
 $summary = $x
-    ->query('//tr[@id="on-my-behalf-approval-alpha"]/td[contains(@class,"column-actions")]')
+    ->query('//tr[@id="on-my-behalf-approval-' . GRANT_A . '"]/td[contains(@class,"column-actions")]')
     ->item(0);
 $assert(
     $summary->firstChild->textContent === '2 abilities'

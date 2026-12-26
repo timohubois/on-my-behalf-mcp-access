@@ -66,11 +66,11 @@ $client['id'] = 'client-b';
 $client['name'] = 'Research <Helper>';
 $client['issued_at'] = 1800000000;
 adminSeed('client', $client);
-$extra = adminGrant('gamma');
+$extra = adminGrant(GRANT_C);
 $extra['client_id'] = 'client-b';
 $extra['retained_native_field'] = ['keep' => true];
 adminSeed('grant', $extra);
-$legacy = adminGrant('legacy');
+$legacy = adminGrant(str_repeat('d', 48));
 $legacy['policy'] = 'unsupported';
 adminSeed('grant', $legacy);
 $baseline = SelfServiceAdminDB::$rows;
@@ -80,14 +80,14 @@ $methodBulk = [
     'on_my_behalf_connections_form' => 'bulk',
     'bulk_action' => '1',
     'action' => 'revoke',
-    'on_my_behalf_selected_approvals' => ['alpha'],
+    'on_my_behalf_selected_approvals' => [GRANT_A],
     '_wpnonce' => wp_create_nonce('bulk-on-my-behalf-approvals'),
 ];
 $methodFinal = [
     'user_id' => '7',
     'on_my_behalf_connections_form' => '1',
-    'on_my_behalf_connections_nonce' => wp_create_nonce('on_my_behalf_connections_7_alpha'),
-    'on_my_behalf_connections' => ['alpha' => ['present' => '1', 'revoke' => '1']],
+    'on_my_behalf_connections_nonce' => wp_create_nonce('on_my_behalf_connections_7_' . GRANT_A),
+    'on_my_behalf_connections' => [GRANT_A => ['present' => '1', 'revoke' => '1']],
 ];
 $methodWrites = SelfServiceAdminDB::$writes;
 foreach ([' POST', 'POST ', "\tPOST", 'PO\\ST', 'PO<b>ST', '<b>POST</b>', 'post', 'GET', '', null, []] as $method) {
@@ -136,7 +136,7 @@ $assert(
 unset($state['option_overrides'][OnMyBehalf\OAuth\Runtime::KEY_OPTION]);
 SelfServiceAdminDB::$rows = array_intersect_key(
     $baseline,
-    array_flip(['client:client-a', 'grant:other-user']),
+    array_flip(['client:client-a', 'grant:' . FOREIGN_GRANT]),
 );
 $emptyRows = SelfServiceAdminDB::$rows;
 [, $empty] = $render();
@@ -262,7 +262,7 @@ $assert(
         ->item(0)
         ->getElementsByTagName('input')
         ->item(0)
-        ->getAttribute('value') === 'gamma',
+        ->getAttribute('value') === GRANT_C,
     'Registered sorting uses stored client registration time.',
 );
 $assert(
@@ -292,7 +292,7 @@ $bulk = [
     'action' => 'revoke',
     'action2' => '-1',
     'bulk_action' => 'Apply',
-    'on_my_behalf_selected_approvals' => ['alpha', 'gamma'],
+    'on_my_behalf_selected_approvals' => [GRANT_A, GRANT_C],
     'orderby' => 'registered',
     'order' => 'desc',
 ];
@@ -318,13 +318,13 @@ $assert(
     'Connection guidance is hidden while confirming revocation.',
 );
 $assert(
-    $x->query('//li/p/code[text()="alpha" or text()="gamma"]')->length === 2
+    $x->query('//li/p/code[text()="' . GRANT_A . '" or text()="' . GRANT_C . '"]')->length === 2
         && !str_contains($html, '<Helper>'),
     'The exact selected approvals are identifiable, with escaped names and complete references.',
 );
 $confirm = $payload($x);
 $assert(
-    array_keys($confirm['on_my_behalf_connections']) === ['alpha', 'gamma'],
+    array_keys($confirm['on_my_behalf_connections']) === [GRANT_A, GRANT_C],
     'Final form contains exactly the selected targets.',
 );
 $assert(
@@ -332,14 +332,14 @@ $assert(
     'Cancel preserves bounded navigation and makes no write.',
 );
 $changed = $confirm;
-$changed['on_my_behalf_connections']['beta'] = ['present' => '1', 'revoke' => '1'];
+$changed['on_my_behalf_connections'][GRANT_B] = ['present' => '1', 'revoke' => '1'];
 $result = $save($changed);
 $assert(
     $result instanceof AdminFailure && $result->status === 403 && SelfServiceAdminDB::$writes === 0,
     'The confirmed target-set nonce cannot authorize an expanded selection.',
 );
 $changed = $confirm;
-$changed['on_my_behalf_connections']['gamma']['unrelated'] = '1';
+$changed['on_my_behalf_connections'][GRANT_C]['unrelated'] = '1';
 $storesBefore = SelfServiceAdminDB::$constructions;
 $result = $save($changed);
 $assert(
@@ -374,16 +374,16 @@ $assert(
     'Bottom Apply works without JavaScript synchronizing the native selectors.',
 );
 $single = $bulk;
-$single['on_my_behalf_selected_approvals'] = ['alpha'];
+$single['on_my_behalf_selected_approvals'] = [GRANT_A];
 [$html, $x] = $render($single);
 $singleConfirm = $payload($x);
 $assert(
     $singleConfirm['on_my_behalf_connections_nonce'] ===
-        wp_create_nonce('on_my_behalf_connections_7_alpha')
+        wp_create_nonce('on_my_behalf_connections_7_' . GRANT_A)
         && str_contains($html, 'Revoke approval for Editorial &lt;Studio&gt;?'),
     'One selected approval keeps the existing single-target nonce and singular confirmation.',
 );
-foreach ([[], array_fill(0, 129, 'alpha')] as $ids) {
+foreach ([[], array_fill(0, 129, GRANT_A)] as $ids) {
     $invalid = $bulk;
     $invalid['on_my_behalf_selected_approvals'] = $ids;
     try {
@@ -398,7 +398,7 @@ foreach ([[], array_fill(0, 129, 'alpha')] as $ids) {
         );
     }
 }
-foreach ([['alpha', 'alpha'], ['alpha', 'other-user'], ['alpha', 'legacy'], ['alpha', ['gamma']]] as $ids) {
+foreach ([[GRANT_A, GRANT_A], [GRANT_A, FOREIGN_GRANT], [GRANT_A, $legacy['id']], [GRANT_A, [GRANT_C]]] as $ids) {
     [, $problem] = $render(
         array_replace($bulk, ['on_my_behalf_selected_approvals' => $ids, 's' => 'Editorial']),
     );
@@ -470,21 +470,21 @@ $revoke = $x->query('//a[text()="Revoke"]')->item(0);
 parse_str((string) wp_parse_url($revoke->getAttribute('href'), PHP_URL_QUERY), $reviewArgs);
 $assert(
     wp_parse_url($revoke->getAttribute('href'), PHP_URL_FRAGMENT) === 'on-my-behalf-page-heading'
-        && $reviewArgs['on_my_behalf_connection'] === 'alpha',
+        && $reviewArgs['on_my_behalf_connection'] === GRANT_A,
     'The native row link identifies the exact review and targets its focusable heading.',
 );
 [, $x] = $render(
     [],
     $context + [
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
         'on_my_behalf_view' => 'revoke',
         'redirect_to' => 'https://foreign.example',
     ],
 );
 $single = $payload($x);
 $assert(
-    $single['on_my_behalf_connections_nonce'] === wp_create_nonce('on_my_behalf_connections_7_alpha')
-        && array_keys($single['on_my_behalf_connections']) === ['alpha'],
+    $single['on_my_behalf_connections_nonce'] === wp_create_nonce('on_my_behalf_connections_7_' . GRANT_A)
+        && array_keys($single['on_my_behalf_connections']) === [GRANT_A],
     'The native review GET generates only the intended target-bound form.',
 );
 $assert(
@@ -498,7 +498,7 @@ $assert(
 );
 $assert(
     $x->query('//table')->length === 0
-        && $x->query('//li/p/code[text()="alpha"]')->length === 1
+        && $x->query('//li/p/code[text()="' . GRANT_A . '"]')->length === 1
         && str_contains($x->document->textContent, 'Work already running may finish')
         && str_contains(
             $x->document->textContent,
@@ -520,7 +520,7 @@ $assert(
 [, $missing] = $render(
     [],
     [
-        'on_my_behalf_connection' => 'missing',
+        'on_my_behalf_connection' => bin2hex(random_bytes(24)),
         'on_my_behalf_view' => 'revoke',
         's' => 'Editorial',
         'redirect_to' => 'https://foreign.example',
@@ -543,7 +543,7 @@ $assert(
     ] && SelfServiceAdminDB::$rows === $baseline,
     'The unavailable task returns only to the same own-account filtered list without changing anything.',
 );
-$single['on_my_behalf_connections'] = ['beta' => ['present' => '1', 'revoke' => '1']];
+$single['on_my_behalf_connections'] = [GRANT_B => ['present' => '1', 'revoke' => '1']];
 $writes = SelfServiceAdminDB::$writes;
 $result = $save($single);
 $assert(
@@ -551,9 +551,9 @@ $assert(
         && $result->status === 403
         && SelfServiceAdminDB::$writes === $writes
         && SelfServiceAdminDB::$rows === $baseline,
-    'An alpha nonce cannot revoke beta, even for the same account.',
+    'A nonce for the first approval cannot revoke the second, even for the same account.',
 );
-$single['on_my_behalf_connections'] = ['alpha' => ['present' => '1', 'revoke' => '1']];
+$single['on_my_behalf_connections'] = [GRANT_A => ['present' => '1', 'revoke' => '1']];
 SelfServiceAdminDB::$failWrite = true;
 $result = $save($single);
 SelfServiceAdminDB::$failWrite = false;
@@ -573,6 +573,16 @@ $assert(
 $assert(
     SelfServiceAdminDB::$writes === $writes + 1 && SelfServiceAdminDB::$rows === $baseline,
     'A failed single revoke is attempted exactly once, with both approvals unchanged in the simulated transaction.',
+);
+$retained = adminGrant(str_repeat('0', 48));
+adminSeed('grant', $retained);
+[, $x] = $render([], ['on_my_behalf_connection' => $retained['id'], 'on_my_behalf_view' => 'revoke']);
+$result = $save($payload($x));
+$assert(
+    $result instanceof AdminRedirect
+        && json_decode(SelfServiceAdminDB::$rows['grant:' . $retained['id']]['data'], true) ===
+            array_replace($retained, ['revoked' => true]),
+    'A digits-only approval ID remains an exact string through confirmation and revocation.',
 );
 $assert(
     SelfServiceAdminDB::$optionReads === $optionReads,

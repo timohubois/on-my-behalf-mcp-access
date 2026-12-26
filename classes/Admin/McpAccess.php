@@ -9,6 +9,7 @@ namespace OnMyBehalf\Admin;
 use OnMyBehalf\Utils\AbilityAccess;
 use OnMyBehalf\Utils\UserAccess;
 use OnMyBehalf\OAuth\Approvals;
+use OnMyBehalf\OAuth\Grant;
 use OnMyBehalf\OAuth\Runtime;
 use OnMyBehalf\OAuth\Store;
 use InvalidArgumentException;
@@ -271,7 +272,7 @@ final class McpAccess
             'on_my_behalf_choose_ability' => $query['on_my_behalf_choose_ability'] ?? null,
         ]);
         $id = $query['on_my_behalf_connection'] ?? null;
-        if (!is_string($id) || $id === '' || strlen($id) > 128) {
+        if (!Grant::isValidId($id)) {
             throw new InvalidArgumentException('An exact application approval is required.');
         }
         ['grant' => $this->grant, 'client' => $this->applicationClient] = Approvals::loadConnection(
@@ -649,11 +650,9 @@ final class McpAccess
             || $_SERVER['REQUEST_METHOD'] !== 'POST'
             || !$id
             || !Approvals::canManage($id)
-            || !is_string($grantId)
-            || $grantId === ''
-            || strlen($grantId) > 128
+            || !Grant::isValidId($grantId)
             || ($this->user !== null && $this->user->ID !== $id)
-            || $nonce !== $rawNonce
+            || $nonce === '' || $nonce !== $rawNonce
             || !wp_verify_nonce($nonce, 'on_my_behalf_application_' . $id . '_' . $grantId)
         ) {
             return new \WP_Error(

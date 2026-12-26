@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace OnMyBehalf\Admin;
 
 use OnMyBehalf\OAuth\Approvals;
+use OnMyBehalf\OAuth\Grant;
 use OnMyBehalf\OAuth\Registration;
 use OnMyBehalf\OAuth\Store;
 use Throwable;
@@ -186,7 +187,7 @@ final class Applications
         $navigation = ApprovedApplicationListTable::navigation($post);
         if (!array_key_exists('bulk_action', $post)) {
             // Search, Filter and pagination remain navigation, even with checked rows or a selected operation.
-            wp_safe_redirect(add_query_arg($navigation, McpAccess::url($user->ID, 'applications')));
+            wp_safe_redirect(McpAccess::url($user->ID, 'applications', $navigation));
             exit;
         }
 
@@ -232,7 +233,7 @@ final class Applications
         $grants = [];
         $clients = [];
         foreach ($selected as $id) {
-            if (!is_string($id) || $id === '' || strlen($id) > 128 || isset($grants[$id])) {
+            if (!Grant::isValidId($id) || isset($grants[$id])) {
                 throw new InvalidArgumentException('Invalid approval selection.');
             }
             $grant = Approvals::readOwnGrant($store, $user->ID, $id);
@@ -280,7 +281,7 @@ final class Applications
 
     private function returnUrl(int $userId): string
     {
-        return add_query_arg($this->returnNavigation, McpAccess::url($userId, 'applications'));
+        return McpAccess::url($userId, 'applications', $this->returnNavigation);
     }
 
     private function renderRevocation(\WP_User $user): void
@@ -489,7 +490,7 @@ final class Applications
         }
         $grantIds = array_keys($input);
         foreach ($grantIds as $grantId) {
-            if (!is_string($grantId) || $grantId === '' || strlen($grantId) > 128) {
+            if (!Grant::isValidId($grantId)) {
                 wp_die(
                     esc_html__('Invalid application revocation request. Nothing was saved.', 'on-my-behalf-mcp-access'),
                     '',
@@ -538,8 +539,7 @@ final class Applications
             'on_my_behalf_access_updated' => '1',
         ];
         wp_safe_redirect(
-            add_query_arg($navigation, McpAccess::url($user->ID, 'applications')) .
-                '#on-my-behalf-approval-revoked',
+            McpAccess::url($user->ID, 'applications', $navigation) . '#on-my-behalf-approval-revoked',
         );
         exit;
     }

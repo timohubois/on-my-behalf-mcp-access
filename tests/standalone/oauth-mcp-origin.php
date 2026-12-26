@@ -275,7 +275,7 @@ $params = [
 Server::validateAuthorizationParameters($params);
 Runtime::load();
 $store = new Store();
-$grant = adminGrant('origin-case');
+$grant = adminGrant(GRANT_C);
 $grant['resource'] = Server::resource();
 adminSeed('client', [
     'id' => 'client-a',

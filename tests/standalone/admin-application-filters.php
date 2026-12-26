@@ -48,15 +48,16 @@ SelfServiceAdminDB::$rows = array_filter(
     static fn(array $row): bool => $row['kind'] === 'client',
 );
 $shared = ['on-my-behalf/get-media', 'on-my-behalf/get-field-definition'];
-adminSeed('grant', adminGrant('alpha', 7, ['on-my-behalf/create-post', ...$shared, 'unavailable/retained']));
-adminSeed('grant', adminGrant('beta', 7, ['on-my-behalf/create-post', 'on-my-behalf/search-media']));
-adminSeed('grant', adminGrant('gamma', 7, ['on-my-behalf/update-post', ...$shared]));
-adminSeed('grant', adminGrant('empty', 7, []));
-adminSeed('grant', adminGrant('foreign', 8, ['on-my-behalf/create-post', ...$shared]));
-$old = adminGrant('old-address', 7, ['on-my-behalf/create-post', 'on-my-behalf/get-media']);
+adminSeed('grant', adminGrant(GRANT_A, 7, ['on-my-behalf/create-post', ...$shared, 'unavailable/retained']));
+adminSeed('grant', adminGrant(GRANT_B, 7, ['on-my-behalf/create-post', 'on-my-behalf/search-media']));
+adminSeed('grant', adminGrant(GRANT_C, 7, ['on-my-behalf/update-post', ...$shared]));
+$emptyId = str_repeat('d', 48);
+adminSeed('grant', adminGrant($emptyId, 7, []));
+adminSeed('grant', adminGrant(str_repeat('e', 48), 8, ['on-my-behalf/create-post', ...$shared]));
+$old = adminGrant(str_repeat('1', 48), 7, ['on-my-behalf/create-post', 'on-my-behalf/get-media']);
 $old['resource'] = 'https://old.invalid/mcp';
 adminSeed('grant', $old);
-$missing = adminGrant('unavailable', 7, ['on-my-behalf/create-post', 'on-my-behalf/get-media']);
+$missing = adminGrant(str_repeat('2', 48), 7, ['on-my-behalf/create-post', 'on-my-behalf/get-media']);
 $missing['client_id'] = 'missing-client';
 adminSeed('grant', $missing);
 $records = SelfServiceAdminDB::$rows;
@@ -68,7 +69,7 @@ if (($argv[1] ?? '') === '--post') {
         'page' => 'on-my-behalf-access',
         'user_id' => '7',
         'view' => 'actions',
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
     ];
     $_POST = $formFields;
     $_REQUEST = $formFields;
@@ -149,9 +150,9 @@ $assert(
 );
 foreach (
     [
-        'tool' => ['alpha', 'beta'],
-        'resource' => ['alpha', 'gamma'],
-        'prompt' => ['alpha', 'gamma'],
+        'tool' => [GRANT_A, GRANT_B],
+        'resource' => [GRANT_A, GRANT_C],
+        'prompt' => [GRANT_A, GRANT_C],
     ] as $type => $expected
 ) {
     $name = $types[$type][0];
@@ -221,7 +222,7 @@ foreach ($invalidFilters as $invalid) {
     'on_my_behalf_ability' => 'on-my-behalf/create-post',
 ]);
 $assert(
-    $rows($x) === ['alpha', 'beta', 'empty', 'gamma'],
+    $rows($x) === [GRANT_A, GRANT_B, GRANT_C, $emptyId],
     'Reviewing a not-yet-approved item includes empty approvals and never applies an already-approved constraint.',
 );
 $assert(
@@ -275,7 +276,7 @@ foreach ($x->query('//a[text()="Manage access"]') as $link) {
 foreach (['tool', 'resource', 'prompt'] as $type) {
     $term = $types[$type][0];
     [, $x] = $render(
-        ['on_my_behalf_connection' => 'alpha', 'on_my_behalf_choose_ability' => $term, 's' => $term],
+        ['on_my_behalf_connection' => GRANT_A, 'on_my_behalf_choose_ability' => $term, 's' => $term],
         'actions',
     );
     $assert(
@@ -320,7 +321,7 @@ foreach ($x->query('//thead//a') as $link) {
     );
 }
 [, $x] = $render(
-    ['on_my_behalf_connection' => 'alpha', 'on_my_behalf_choose_ability' => 'on-my-behalf/upload-media', 's' => ''],
+    ['on_my_behalf_connection' => GRANT_A, 'on_my_behalf_choose_ability' => 'on-my-behalf/upload-media', 's' => ''],
     'actions',
 );
 $assert(
@@ -329,7 +330,7 @@ $assert(
 );
 [, $x] = $render(
     [
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
         'on_my_behalf_ability' => 'on-my-behalf/create-post',
         'on_my_behalf_type' => 'resource',
         's' => 'Zebra',
@@ -385,7 +386,7 @@ $assert(
 );
 [, $x] = $render(
     [
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
         'on_my_behalf_type' => 'resource',
         'on_my_behalf_status' => 'allowed',
     ],
@@ -394,7 +395,7 @@ $assert(
 $assert($ids($x) === ['on-my-behalf/get-media'], 'Saved allowed status intersects the selected type.');
 [, $x] = $render(
     [
-        'on_my_behalf_connection' => 'alpha',
+        'on_my_behalf_connection' => GRANT_A,
         'on_my_behalf_type' => 'tool',
         'on_my_behalf_category' => 'absent',
     ],
@@ -402,7 +403,7 @@ $assert($ids($x) === ['on-my-behalf/get-media'], 'Saved allowed status intersect
 );
 $assert(count($ids($x)) === 4, 'Invalid categories cannot widen the valid type filter.');
 [, $x] = $render(
-    ['on_my_behalf_connection' => 'alpha', 's' => 'resource', 'on_my_behalf_category' => 'native'],
+    ['on_my_behalf_connection' => GRANT_A, 's' => 'resource', 'on_my_behalf_category' => 'native'],
     'actions',
 );
 $assert(
@@ -420,7 +421,7 @@ foreach (
         ['on_my_behalf_category' => 'native'],
     ] as $filter
 ) {
-    [, $x] = $render(['on_my_behalf_connection' => 'alpha'] + $filter, 'actions');
+    [, $x] = $render(['on_my_behalf_connection' => GRANT_A] + $filter, 'actions');
     $assert(
         $x->query($views . '//a[@aria-current="page" or @class="current"]')->length === 0,
         'An unrestricted status with a search or filter does not mark All as current.',
@@ -454,7 +455,7 @@ foreach (['allowed' => 'on-my-behalf/get-media', 'not-allowed' => 'on-my-behalf/
             'on_my_behalf_category',
             'on_my_behalf_status',
             'paged',
-        ]) && $all['on_my_behalf_connection'] === 'alpha',
+        ]) && $all['on_my_behalf_connection'] === GRANT_A,
         'All clears the search and ability filters and stays on the same approval.',
     );
     [, $x] = $render($all, 'actions');
@@ -497,9 +498,9 @@ $assert(
 );
 $post = [
     'user_id' => '7',
-    'on_my_behalf_connection' => 'alpha',
+    'on_my_behalf_connection' => GRANT_A,
     'on_my_behalf_access_form' => 'actions',
-    'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_alpha'),
+    'on_my_behalf_access_nonce' => wp_create_nonce('on_my_behalf_application_7_' . GRANT_A),
     'on_my_behalf_choose_ability' => 'on-my-behalf/upload-media',
     'on_my_behalf_type' => '',
     ActionListTable::APPLICATION_SEARCH => 'Editorial',

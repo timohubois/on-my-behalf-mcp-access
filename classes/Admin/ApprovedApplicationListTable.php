@@ -152,7 +152,7 @@ final class ApprovedApplicationListTable extends WP_List_Table
 
     public function url(): string
     {
-        return add_query_arg($this->query, McpAccess::url($this->userId, 'applications'));
+        return McpAccess::url($this->userId, 'applications', $this->query);
     }
 
     // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps -- Required WP_List_Table override.
@@ -402,10 +402,7 @@ final class ApprovedApplicationListTable extends WP_List_Table
             if ($ability !== null) {
                 $context['s'] = $ability;
             }
-            $url = add_query_arg(
-                ['on_my_behalf_connection' => $item['id']] + $context,
-                McpAccess::url($this->userId, 'actions'),
-            );
+            $url = McpAccess::url($this->userId, 'actions', ['on_my_behalf_connection' => $item['id']] + $context);
             $accessible = sprintf(
                 /* translators: 1: application name, 2: complete approval reference. */
                 __('Manage access: %1$s (approval %2$s)', 'on-my-behalf-mcp-access'),
@@ -421,11 +418,10 @@ final class ApprovedApplicationListTable extends WP_List_Table
                 esc_html__('Manage access', 'on-my-behalf-mcp-access') .
                 '</a>';
         }
-        $url =
-            add_query_arg(
-                ['on_my_behalf_connection' => $item['id'], 'on_my_behalf_view' => 'revoke'],
-                $this->url(),
-            ) . '#on-my-behalf-page-heading';
+        $url = McpAccess::url($this->userId, 'applications', $this->query + [
+            'on_my_behalf_connection' => $item['id'],
+            'on_my_behalf_view' => 'revoke',
+        ]) . '#on-my-behalf-page-heading';
         $accessible = sprintf(
             /* translators: 1: application name, 2: complete approval reference. */
             __('Revoke: %1$s (approval %2$s)', 'on-my-behalf-mcp-access'),

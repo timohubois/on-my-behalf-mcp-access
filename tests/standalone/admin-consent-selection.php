@@ -333,7 +333,7 @@ foreach ([[], null] as $disabled) {
     unset($state['hooks'][$hook]);
 }
 $client = (new Store())->get('client', 'client-a');
-$named = adminGrant('alpha');
+$named = adminGrant(GRANT_A);
 $named['label'] = 'Laptop <editor>';
 adminSeed('grant', $named);
 $source = $named;
@@ -342,7 +342,7 @@ $assert(
     'Reading the exact approval’s personal name leaves its complete source record unchanged.',
 );
 $assert(
-    Applications::applicationName(adminGrant('beta'), $client) === $client['name'],
+    Applications::applicationName(adminGrant(GRANT_B), $client) === $client['name'],
     'Another approval of the same client keeps the registered name.',
 );
 foreach (['', null, []] as $badLabel) {
@@ -364,7 +364,7 @@ $table = new ApprovedApplicationListTable(
 );
 $table->prepare_items();
 $assert(
-    array_column($table->items, 'id') === ['alpha'],
+    array_column($table->items, 'id') === [GRANT_A],
     'Applications search uses the personal approval name, not a shared client rename.',
 );
 ob_start();
@@ -375,14 +375,14 @@ $assert(
     'Names and accessible management/revocation labels are escaped on output.',
 );
 $assert(
-    $parse($tableHtml)->query('//tr[@data-on-my-behalf-approval]//p/code[text()="alpha"]')->length === 0,
+    $parse($tableHtml)->query('//tr[@data-on-my-behalf-approval]//p/code[text()="' . GRANT_A . '"]')->length === 0,
     'A unique name does not need an inline reference.',
 );
 $getArgs = [
     'page' => 'on-my-behalf-access',
     'user_id' => '7',
     'view' => 'actions',
-    'on_my_behalf_connection' => 'alpha',
+    'on_my_behalf_connection' => GRANT_A,
 ];
 $_GET = $getArgs;
 $_REQUEST = $getArgs;
@@ -404,7 +404,7 @@ $assert(
 );
 $assert(SelfServiceAdminDB::$writes === $writes, 'Grouped rendering and named navigation perform no writes.');
 $assert(
-    (new Store())->get('grant', 'beta') === adminGrant('beta', 7, ['on-my-behalf/update-post']),
+    (new Store())->get('grant', GRANT_B) === adminGrant(GRANT_B, 7, ['on-my-behalf/update-post']),
     'An unlabelled approval of the same client is unchanged.',
 );
 \OnMyBehalf\Tests\report(

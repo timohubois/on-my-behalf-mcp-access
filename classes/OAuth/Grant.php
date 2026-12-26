@@ -10,15 +10,18 @@ defined('ABSPATH') || exit;
 
 final class Grant
 {
+    public static function isValidId(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[a-f0-9]{48}$/D', $id) === 1;
+    }
+
     public static function isValid(array $grant): bool
     {
-        foreach (['id', 'client_id', 'resource'] as $key) {
-            if (!is_string($grant[$key] ?? null) || $grant[$key] === '') {
-                return false;
-            }
-        }
         if (
-            strlen($grant['id']) > 128 || strlen($grant['client_id']) > 128
+            !self::isValidId($grant['id'] ?? null)
+            || !is_string($grant['client_id'] ?? null)
+            || $grant['client_id'] === '' || strlen($grant['client_id']) > 128
+            || !is_string($grant['resource'] ?? null) || $grant['resource'] === ''
             || !is_int($grant['user_id'] ?? null) || $grant['user_id'] <= 0
             || !is_bool($grant['revoked'] ?? null) || ($grant['expires'] ?? null) !== 0
             || ($grant['policy'] ?? null) !== 'self-service'

@@ -206,7 +206,7 @@ final class Approvals
 
     private static function validateConnectionTarget(int $userId, string $grantId): void
     {
-        if (!self::canManage($userId) || $grantId === '' || strlen($grantId) > 128) {
+        if (!self::canManage($userId) || !Grant::isValidId($grantId)) {
             throw new InvalidArgumentException('Invalid application approval.');
         }
     }
